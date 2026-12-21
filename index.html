@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Noel Orb</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene-canvas" aria-label="Quả cầu ký ức 3D"></canvas>
+      <div id="open-layer"></div>
+      <aside id="create-panel" aria-label="Tùy chỉnh quà tặng"></aside>
+      <div id="perform-hud" aria-live="polite"></div>
+      <div id="toast" role="status" aria-live="polite"></div>
+      <video id="webcam-video" autoplay playsinline muted class="hidden-video"></video>
+    </div>
+    <!--NOEL_GIFT_DATA-->
+    <script>window.__NOEL_GIFT_DATA__ = window.__NOEL_GIFT_DATA__ || null;</script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

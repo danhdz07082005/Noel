@@ -1,0 +1,50 @@
+name: Build Windows EXE (Tauri v2)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build gift template
+        shell: pwsh
+        run: |
+          npm run build:gift
+          New-Item -ItemType Directory -Force -Path public | Out-Null
+          Copy-Item dist-gift/index.html public/gift-template.html -Force
+
+      - name: Build Tauri Windows bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --bundles nsis
+          uploadPlainBinary: true
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: noel-orb-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/noel-orb.exe
+          if-no-files-found: warn

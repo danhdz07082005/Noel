@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-gift
+public/gift-template.html
+_ref
+*.local
+.DS_Store
+Thumbs.db
+src-tauri/target
+src-tauri/gen
+*.log
