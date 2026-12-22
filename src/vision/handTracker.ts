@@ -24,18 +24,23 @@ function isExtended(lm: Landmark[], tip: number, pip: number): boolean {
   return dist2d(lm[tip], lm[0]) > dist2d(lm[pip], lm[0]) * 1.12;
 }
 
-function classifyArtistPose(lm: Landmark[]): { pose: ArtistPose; cursorX: number; cursorY: number } {
+/**
+ * 3 rock-solid, non-overlapping poses:
+ * - pinch: thumb + index close -> grab Polaroid on elastic string
+ * - fist: all fingers curled -> charge & release to burst/re-draw
+ * - open: hand open -> firefly cursor + wind blows snow + glide gallery
+ */
+function classifyPose(lm: Landmark[]): { pose: ArtistPose; cursorX: number; cursorY: number } {
   const palmScale = Math.max(dist2d(lm[0], lm[9]), 0.001);
   const pinchRatio = dist2d(lm[4], lm[8]) / palmScale;
 
-  const indexUp = isExtended(lm, 8, 6);
-  const middleUp = isExtended(lm, 12, 10);
-  const ringUp = isExtended(lm, 16, 14);
-  const pinkyUp = isExtended(lm, 20, 18);
-  const openCount = Number(indexUp) + Number(middleUp) + Number(ringUp) + Number(pinkyUp);
+  const openCount =
+    Number(isExtended(lm, 8, 6)) +
+    Number(isExtended(lm, 12, 10)) +
+    Number(isExtended(lm, 16, 14)) +
+    Number(isExtended(lm, 20, 18));
 
-  // Pinch: thumb + index close -> grab elastic string at pinch midpoint
-  if (pinchRatio < 0.4) {
+  if (pinchRatio < 0.42) {
     return {
       pose: 'pinch',
       cursorX: (lm[4].x + lm[8].x) * 0.5,
@@ -43,23 +48,12 @@ function classifyArtistPose(lm: Landmark[]): { pose: ArtistPose; cursorX: number
     };
   }
 
-  // Point: index finger extended while others curled -> light brush
-  if (indexUp && !middleUp && !ringUp) {
-    return {
-      pose: 'point',
-      cursorX: lm[8].x,
-      cursorY: lm[8].y,
-    };
-  }
-
-  // Fist: all fingers curled -> hold then release to burst/re-sketch
   if (openCount === 0) {
     return { pose: 'fist', cursorX: lm[9].x, cursorY: lm[9].y };
   }
 
-  // Open palm: glide gallery left/right
-  if (openCount >= 3) {
-    return { pose: 'open', cursorX: lm[9].x, cursorY: lm[9].y };
+  if (openCount >= 2) {
+    return { pose: 'open', cursorX: lm[8].x, cursorY: lm[8].y };
   }
 
   return { pose: 'none', cursorX: lm[8].x, cursorY: lm[8].y };
@@ -101,7 +95,7 @@ export class HandTracker {
 
   private async startInternal(): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
-      this.setStatus('unavailable', 'Không có webcam — kéo bằng chuột/phím.');
+      this.setStatus('unavailable', 'Không có webcam — kéo trực tiếp bằng chuột/phím.');
       return false;
     }
 
@@ -160,7 +154,6 @@ export class HandTracker {
     if (nowMs - this.lastDetectMs < minInterval) return null;
     this.lastDetectMs = nowMs;
 
-    // Guarantee strictly monotonic timestamp required by MediaPipe VIDEO mode.
     const ts = Math.max(Math.floor(nowMs), this.lastVideoTs + 1);
     this.lastVideoTs = ts;
 
@@ -168,7 +161,7 @@ export class HandTracker {
       const result = this.landmarker.detectForVideo(this.videoEl, ts);
       if (!result.landmarks || result.landmarks.length === 0) return null;
       const lm = result.landmarks[0];
-      const { pose, cursorX, cursorY } = classifyArtistPose(lm);
+      const { pose, cursorX, cursorY } = classifyPose(lm);
       return {
         pose,
         cursorX,
@@ -227,7 +220,7 @@ export class HandTracker {
       try {
         this.landmarker.close();
       } catch {
-        // Ignore close errors during teardown
+        // Ignore close errors
       }
       this.landmarker = null;
     }

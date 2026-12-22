@@ -239,6 +239,7 @@ export function createDefaultGiftConfig(): GiftConfig {
   return {
     images: [...getDefaultDemoImages()],
     style: 'sketch',
+    cropMode: 'fill',
     palette: 'champagne',
     message: '',
     strokeStrength: 1.0,

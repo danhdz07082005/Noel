@@ -6,6 +6,7 @@ import {
   QUALITY_PRESETS,
   type ArtStyle,
   type CameraStatus,
+  type CropMode,
   type GiftConfig,
   type PaletteId,
   type QualityTier,
@@ -63,7 +64,7 @@ export function mountCreatePanel(
   container.innerHTML = `
     <div class="panel-scroll">
       <div class="panel-header">
-        <div class="panel-title">Noel Sketch</div>
+        <div class="panel-title">Noel Atelier</div>
         <span class="panel-badge" id="photo-count-badge">${config.images.length}/${MAX_PHOTOS} ảnh</span>
       </div>
 
@@ -73,6 +74,10 @@ export function mountCreatePanel(
           <label class="mini-add-btn" for="input-add-photos">+ Thêm ảnh</label>
           <input id="input-add-photos" type="file" accept="image/*" multiple hidden />
         </div>
+        <div class="chip-row">
+          <button type="button" class="chip ${config.cropMode === 'fill' ? 'active' : ''}" data-crop="fill">Đầy khung (Fill)</button>
+          <button type="button" class="chip ${config.cropMode === 'fit' ? 'active' : ''}" data-crop="fit">Nguyên ảnh (Fit)</button>
+        </div>
         <div class="photo-strip" id="photo-strip"></div>
       </div>
 
@@ -80,7 +85,7 @@ export function mountCreatePanel(
         <div class="section-label"><span>Phong cách nghệ thuật</span></div>
         <div class="chip-row three">${styleButtons}</div>
         <div class="slider-row">
-          <div class="section-label"><span>Độ đậm nét / Pixel</span><span id="val-stroke">${config.strokeStrength.toFixed(2)}</span></div>
+          <div class="section-label"><span>Độ đậm nét / Mật độ</span><span id="val-stroke">${config.strokeStrength.toFixed(2)}</span></div>
           <input id="slider-stroke" type="range" min="0.4" max="1.6" step="0.05" value="${config.strokeStrength}" />
         </div>
       </div>
@@ -107,8 +112,8 @@ export function mountCreatePanel(
       <div class="section">
         <div class="section-label"><span>Camera cử chỉ tay</span></div>
         <div class="cam-preview-wrap">
-          <canvas id="cam-preview" width="280" height="96" hidden></canvas>
-          <div id="cam-status" class="cam-status">Tắt · Kéo chuột trực tiếp lên ảnh để kéo sợi dây</div>
+          <canvas id="cam-preview" width="280" height="92" hidden></canvas>
+          <div id="cam-status" class="cam-status">Tắt · Kéo chuột trực tiếp lên ảnh để kéo dây đàn hồi</div>
         </div>
         <button type="button" class="btn" id="btn-toggle-cam">Bật thử camera</button>
       </div>
@@ -159,7 +164,7 @@ export function mountCreatePanel(
         if (!file) return;
         const idx = Number(input.dataset.replace);
         try {
-          config.images[idx] = await readAndCompressImageFile(file);
+          config.images[idx] = await readAndCompressImageFile(file, config.cropMode);
           renderPhotoStrip();
           emit(idx);
         } catch (err) {
@@ -189,7 +194,7 @@ export function mountCreatePanel(
 
     const slotsLeft = MAX_PHOTOS - config.images.length;
     if (slotsLeft <= 0) {
-      callbacks.onError(`Đã đủ ${MAX_PHOTOS} ảnh — hãy bấm "Đổi" hoặc xóa bớt 1 ảnh.`);
+      callbacks.onError(`Đã đủ ${MAX_PHOTOS} ảnh — bấm "Đổi" hoặc xóa bớt 1 ảnh.`);
       input.value = '';
       return;
     }
@@ -197,7 +202,7 @@ export function mountCreatePanel(
     let lastAdded = config.images.length - 1;
     for (const file of files.slice(0, slotsLeft)) {
       try {
-        const dataUrl = await readAndCompressImageFile(file);
+        const dataUrl = await readAndCompressImageFile(file, config.cropMode);
         config.images.push(dataUrl);
         lastAdded = config.images.length - 1;
       } catch (err) {
@@ -207,6 +212,14 @@ export function mountCreatePanel(
     renderPhotoStrip();
     emit(lastAdded);
     input.value = '';
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-crop]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      config.cropMode = btn.dataset.crop as CropMode;
+      container.querySelectorAll('[data-crop]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-style]').forEach((btn) => {

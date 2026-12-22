@@ -1,14 +1,13 @@
 import type { ArtistControl, ArtistPose, HandFrame } from '../types';
 import { OneEuroFilter } from '../utils/math';
 
-const POSE_HOLD_MS = 120;
+const POSE_HOLD_MS = 110;
 const FIST_HOLD_MS = 220;
 
 const POSE_LABELS: Record<ArtistPose, string> = {
   none: '',
-  point: '☝️ Ngón trỏ · Cọ ánh sáng',
-  pinch: '🤏 Chụm ngón · Kéo sợi dây',
-  open: '✋ Xòe tay · Lướt bộ ảnh',
+  open: '✋ Tay mở · Đom đóm & Lướt tranh',
+  pinch: '🤏 Chụm ngón · Kéo dây đàn hồi',
   fist: '✊ Nắm tay · Thả để vẽ lại',
 };
 
@@ -16,6 +15,8 @@ export class GestureFsm {
   private candidatePose: ArtistPose = 'none';
   private candidateSince = 0;
   private stablePose: ArtistPose = 'none';
+  private prevNdcX: number | null = null;
+  private prevNdcY: number | null = null;
   private prevPalmX: number | null = null;
   private armedFist = false;
 
@@ -26,6 +27,8 @@ export class GestureFsm {
   reset(): void {
     this.candidatePose = 'none';
     this.stablePose = 'none';
+    this.prevNdcX = null;
+    this.prevNdcY = null;
     this.prevPalmX = null;
     this.armedFist = false;
     this.filterX.reset();
@@ -35,6 +38,8 @@ export class GestureFsm {
 
   update(frame: HandFrame | null, nowMs: number): ArtistControl {
     if (!frame) {
+      this.prevNdcX = null;
+      this.prevNdcY = null;
       this.prevPalmX = null;
       this.stablePose = 'none';
       return {
@@ -42,8 +47,9 @@ export class GestureFsm {
         active: false,
         ndcX: 0,
         ndcY: 0,
+        velX: 0,
+        velY: 0,
         grabbing: false,
-        painting: false,
         scrollDelta: 0,
         triggerRedraw: false,
         label: '',
@@ -64,6 +70,11 @@ export class GestureFsm {
     const ndcX = (0.5 - fx) * 2;
     const ndcY = (0.5 - fy) * 2;
 
+    const velX = this.prevNdcX !== null ? ndcX - this.prevNdcX : 0;
+    const velY = this.prevNdcY !== null ? ndcY - this.prevNdcY : 0;
+    this.prevNdcX = ndcX;
+    this.prevNdcY = ndcY;
+
     let scrollDelta = 0;
     let triggerRedraw = false;
 
@@ -77,8 +88,11 @@ export class GestureFsm {
       }
       const px = this.filterPalmX.filter(frame.palmX, nowMs);
       if (this.prevPalmX !== null) {
-        // Mirrored webcam: moving hand right glides gallery cleanly.
-        scrollDelta = (px - this.prevPalmX) * 5.2;
+        const dx = px - this.prevPalmX;
+        // Deadzone avoids drifting when hovering still; sweeping glides smoothly.
+        if (Math.abs(dx) > 0.005) {
+          scrollDelta = dx * 5.4;
+        }
       }
       this.prevPalmX = px;
     } else {
@@ -91,8 +105,9 @@ export class GestureFsm {
       active: true,
       ndcX,
       ndcY,
+      velX,
+      velY,
       grabbing: this.stablePose === 'pinch',
-      painting: this.stablePose === 'point',
       scrollDelta,
       triggerRedraw,
       label: POSE_LABELS[this.stablePose],

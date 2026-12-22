@@ -197,9 +197,9 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === '1') {
     switchStyle('sketch');
   } else if (e.key === '2') {
-    switchStyle('painterly');
-  } else if (e.key === '3') {
     switchStyle('pixel');
+  } else if (e.key === '3') {
+    switchStyle('ascii');
   }
 });
 

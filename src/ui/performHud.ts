@@ -21,8 +21,8 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '☝️ Vẽ ánh sáng · 🤏 Chụm kéo sợi dây · ✋ Lướt ảnh · ✊→🖐️ Vẽ lại · 1/2/3 đổi kiểu · Esc thoát'
-      : 'Kéo ảnh bằng sợi dây chuột · ← → lướt · Space vẽ lại · 1/2/3 đổi kiểu · H gợi ý · Esc thoát';
+      ? '✋ Lướt tranh & thổi tuyết · 🤏 Chụm kéo dây đàn hồi · ✊→✋ Vẽ lại · 1/2/3 đổi kiểu · Esc thoát'
+      : 'Kéo trực tiếp lên tranh để kéo dây · ← → lướt · Space vẽ lại · 1/2/3 đổi kiểu · H gợi ý · Esc thoát';
   };
 
   const scheduleHideHint = (ms: number) => {

@@ -1,11 +1,19 @@
+import type { CropMode } from '../types';
+
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 /**
- * Compresses & center-crops an uploaded photo to a crisp 4:5 portrait art card (512x640)
- * without stretching faces, keeping exported .html lightweight.
+ * Compresses an uploaded photo into a crisp 512x640 (4:5) DataURL.
+ * - 'fill': fills the Polaroid frame with upper-center portrait bias (0.35).
+ * - 'fit': preserves 100% of the photo without cropping (ideal for group/landscape shots).
  */
-export async function readAndCompressImageFile(file: File, targetW = 512, targetH = 640): Promise<string> {
+export async function readAndCompressImageFile(
+  file: File,
+  cropMode: CropMode = 'fill',
+  targetW = 512,
+  targetH = 640,
+): Promise<string> {
   if (!ALLOWED_TYPES.has(file.type)) {
     throw new Error('Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc GIF.');
   }
@@ -14,7 +22,7 @@ export async function readAndCompressImageFile(file: File, targetW = 512, target
   }
 
   const img = await loadImageFromBlob(file);
-  return cropCoverToDataUrl(img, targetW, targetH, 0.84);
+  return renderToCardDataUrl(img, cropMode, targetW, targetH, 0.85);
 }
 
 function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
@@ -33,9 +41,36 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
-function cropCoverToDataUrl(img: HTMLImageElement, targetW: number, targetH: number, quality: number): string {
+function renderToCardDataUrl(
+  img: HTMLImageElement,
+  cropMode: CropMode,
+  targetW: number,
+  targetH: number,
+  quality: number,
+): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#121018';
+  ctx.fillRect(0, 0, targetW, targetH);
+
   const targetRatio = targetW / targetH;
   const srcRatio = img.naturalWidth / Math.max(img.naturalHeight, 1);
+
+  if (cropMode === 'fit') {
+    let dw = targetW;
+    let dh = targetH;
+    if (srcRatio > targetRatio) {
+      dh = targetW / srcRatio;
+    } else {
+      dw = targetH * srcRatio;
+    }
+    const dx = (targetW - dw) / 2;
+    const dy = (targetH - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
 
   let sx = 0;
   let sy = 0;
@@ -47,16 +82,9 @@ function cropCoverToDataUrl(img: HTMLImageElement, targetW: number, targetH: num
     sx = (img.naturalWidth - sw) / 2;
   } else {
     sh = img.naturalWidth / targetRatio;
-    // Slight upper-center bias (0.35) so portraits keep heads & eyes framed cleanly.
     sy = (img.naturalHeight - sh) * 0.35;
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#090a12';
-  ctx.fillRect(0, 0, targetW, targetH);
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
   return canvas.toDataURL('image/jpeg', quality);
 }
