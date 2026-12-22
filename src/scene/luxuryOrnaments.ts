@@ -34,7 +34,7 @@ function sampleTaubinSurface(sc: number): THREE.Vector3 {
     if (taubinHeart(dx * mid, dy * mid + 0.14, dz * mid) <= 0) lo = mid;
     else hi = mid;
   }
-  const r = lo * (0.94 + Math.random() * 0.07);
+  const r = lo * (0.95 + Math.random() * 0.05);
   return new THREE.Vector3(dx * r * sc, (dy * r + 0.14) * sc + 0.05, dz * r * sc);
 }
 
@@ -62,6 +62,25 @@ function createCandyCaneTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const SOLID_GIFT_SPECS: ReadonlyArray<{
+  deg: number;
+  dist: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  yaw: number;
+  box: string;
+  ribbon: string;
+}> = [
+  { deg: 15, dist: 1.38, sx: 0.44, sy: 0.36, sz: 0.42, yaw: 0.35, box: '#c41e3a', ribbon: '#f5c842' },
+  { deg: 68, dist: 1.26, sx: 0.38, sy: 0.46, sz: 0.36, yaw: -0.25, box: '#147a42', ribbon: '#e62e3d' },
+  { deg: 122, dist: 1.44, sx: 0.48, sy: 0.34, sz: 0.42, yaw: 0.58, box: '#2252b8', ribbon: '#f5c842' },
+  { deg: 175, dist: 1.32, sx: 0.40, sy: 0.38, sz: 0.38, yaw: -0.4, box: '#7e3cb8', ribbon: '#f5c842' },
+  { deg: 228, dist: 1.40, sx: 0.44, sy: 0.32, sz: 0.40, yaw: 0.22, box: '#d8721e', ribbon: '#fff0c2' },
+  { deg: 282, dist: 1.34, sx: 0.42, sy: 0.42, sz: 0.40, yaw: -0.52, box: '#b81848', ribbon: '#f5c842' },
+  { deg: 332, dist: 1.24, sx: 0.36, sy: 0.30, sz: 0.36, yaw: 0.3, box: '#d8a628', ribbon: '#c41e3a' },
+];
+
 interface OrnamentDatum {
   treePos: THREE.Vector3;
   scatterPos: THREE.Vector3;
@@ -77,12 +96,10 @@ interface InstancedBatch {
 }
 
 /**
- * Luxury 3D PBR InstancedMesh Ornaments + Extruded Beveled 3D Gold Star:
- * - Mirror-Gold Metallic Spheres (metalness: 1.0, roughness: 0.12)
- * - Glossy Clearcoat Ruby Baubles (clearcoat: 1.0)
- * - Multi-Color Metallic Gift Cubes (emerald / gold / ruby / sapphire)
- * - Procedural Striped 3D Candy Canes (TubeGeometry)
- * All rendered in just 4 GPU instanced draw calls + 1 beveled 3D star mesh!
+ * Refined, Tasteful Luxury 3D PBR Ornaments + Solid Wrapped Gift Boxes + Beveled 3D Star:
+ * - Kept sleek & well-spaced so the lush deep emerald 7-tier pine foliage is the star!
+ * - Uses 100% unified right-handed +Y rotation (x' = x*cs + z*sn, z' = -x*sn + z*cs) so
+ *   tree needles, ornaments, gift boxes, photos, and top star rotate in perfect lockstep!
  */
 export class LuxuryOrnaments {
   readonly group = new THREE.Group();
@@ -90,19 +107,19 @@ export class LuxuryOrnaments {
   private readonly candyTex = createCandyCaneTexture();
   private readonly starMesh: THREE.Mesh;
   private readonly starMat: THREE.MeshStandardMaterial;
+  private readonly giftsGroup = new THREE.Group();
   private batches: InstancedBatch[] = [];
 
-  // Reusable scratch objects (zero per-frame GC allocation!)
   private readonly dummy = new THREE.Object3D();
   private readonly tmpTree = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpHeart = new THREE.Vector3();
 
   constructor() {
-    // Real 3D Extruded Beveled Gold Star Topper
+    // 1. Crisp 3D Extruded Beveled Gold Star Topper
     const starShape = new THREE.Shape();
     for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 0.34 : 0.145;
+      const r = i % 2 === 0 ? 0.30 : 0.125;
       const a = (i * Math.PI) / 5 + Math.PI / 2;
       if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
       else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
@@ -110,25 +127,71 @@ export class LuxuryOrnaments {
     starShape.closePath();
 
     const starGeo = new THREE.ExtrudeGeometry(starShape, {
-      depth: 0.09,
+      depth: 0.08,
       bevelEnabled: true,
-      bevelThickness: 0.035,
-      bevelSize: 0.025,
+      bevelThickness: 0.03,
+      bevelSize: 0.022,
       bevelSegments: 3,
     });
     starGeo.center();
 
     this.starMat = new THREE.MeshStandardMaterial({
-      color: 0xffd562,
-      emissive: 0xffa820,
-      emissiveIntensity: 0.58,
+      color: 0xffd250,
+      emissive: 0xffa618,
+      emissiveIntensity: 0.42,
       metalness: 0.92,
-      roughness: 0.16,
-      envMapIntensity: 1.35,
+      roughness: 0.18,
+      envMapIntensity: 1.25,
     });
     this.starMesh = new THREE.Mesh(starGeo, this.starMat);
-    this.starMesh.position.set(0, BASE_Y + TREE_H + 0.24, 0);
+    this.starMesh.position.set(0, BASE_Y + TREE_H + 0.22, 0);
     this.group.add(this.starMesh);
+
+    // 2. Seven Solid 3D Wrapped Gift Boxes with Crisp Metallic Cross Ribbons around the base!
+    this.buildSolidGifts();
+    this.group.add(this.giftsGroup);
+  }
+
+  private buildSolidGifts(): void {
+    const bowGeo = new THREE.TorusGeometry(0.055, 0.016, 8, 16);
+    for (const g of SOLID_GIFT_SPECS) {
+      const holder = new THREE.Group();
+      const radA = (g.deg * Math.PI) / 180;
+      holder.position.set(Math.cos(radA) * g.dist, BASE_Y + g.sy * 0.5, Math.sin(radA) * g.dist);
+      holder.rotation.y = g.yaw;
+
+      const boxMat = new THREE.MeshStandardMaterial({
+        color: g.box,
+        roughness: 0.38,
+        metalness: 0.18,
+        envMapIntensity: 0.9,
+      });
+      const ribMat = new THREE.MeshStandardMaterial({
+        color: g.ribbon,
+        roughness: 0.22,
+        metalness: 0.78,
+        envMapIntensity: 1.25,
+      });
+
+      const box = new THREE.Mesh(new THREE.BoxGeometry(g.sx, g.sy, g.sz), boxMat);
+      holder.add(box);
+
+      // Cross ribbons wrapping cleanly around all 4 sides + top
+      const rib1 = new THREE.Mesh(new THREE.BoxGeometry(g.sx + 0.014, g.sy + 0.014, g.sz * 0.18), ribMat);
+      const rib2 = new THREE.Mesh(new THREE.BoxGeometry(g.sx * 0.18, g.sy + 0.014, g.sz + 0.014), ribMat);
+      holder.add(rib1, rib2);
+
+      // Little 3D ribbon bow loops on top
+      const bowL = new THREE.Mesh(bowGeo, ribMat);
+      bowL.position.set(-0.045, g.sy * 0.5 + 0.035, 0);
+      bowL.rotation.set(0.3, 0.4, 0.5);
+      const bowR = new THREE.Mesh(bowGeo, ribMat);
+      bowR.position.set(0.045, g.sy * 0.5 + 0.035, 0);
+      bowR.rotation.set(0.3, -0.4, -0.5);
+      holder.add(bowL, bowR);
+
+      this.giftsGroup.add(holder);
+    }
   }
 
   private clearBatches(): void {
@@ -144,78 +207,76 @@ export class LuxuryOrnaments {
   rebuild(densityScale: number): void {
     this.clearBatches();
 
-    const s = clamp(densityScale, 0.55, 1.35);
-    const goldSphereCount = Math.round(150 * s);
-    const rubySphereCount = Math.round(115 * s);
-    const cubeCount = Math.round(105 * s);
-    const caneCount = Math.round(42 * s);
+    const s = clamp(densityScale, 0.65, 1.3);
+    // Tasteful, well-spaced counts so rich emerald green pine foliage stays clearly visible!
+    const goldSphereCount = Math.round(46 * s);
+    const rubySphereCount = Math.round(38 * s);
+    const jewelCubeCount = Math.round(22 * s);
+    const caneCount = Math.round(18 * s);
 
-    const sphereGeo = new THREE.SphereGeometry(0.064, 16, 14);
-    const cubeGeo = new THREE.BoxGeometry(0.078, 0.078, 0.078);
+    const sphereGeo = new THREE.SphereGeometry(0.052, 16, 14);
+    const cubeGeo = new THREE.BoxGeometry(0.062, 0.062, 0.062);
     const caneCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, -0.095, 0),
-      new THREE.Vector3(0, 0.05, 0),
-      new THREE.Vector3(0.028, 0.092, 0),
-      new THREE.Vector3(0.064, 0.072, 0),
+      new THREE.Vector3(0, -0.085, 0),
+      new THREE.Vector3(0, 0.045, 0),
+      new THREE.Vector3(0.025, 0.082, 0),
+      new THREE.Vector3(0.056, 0.064, 0),
     ]);
-    const caneGeo = new THREE.TubeGeometry(caneCurve, 14, 0.015, 8, false);
+    const caneGeo = new THREE.TubeGeometry(caneCurve, 14, 0.013, 8, false);
 
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xf5c43d,
-      metalness: 0.96,
-      roughness: 0.16,
-      envMapIntensity: 1.35,
-      emissive: 0x3a2600,
-      emissiveIntensity: 0.14,
+      color: 0xeeb82c,
+      metalness: 0.94,
+      roughness: 0.18,
+      envMapIntensity: 1.15,
+      emissive: 0x261800,
+      emissiveIntensity: 0.06,
     });
 
     const rubyMat = new THREE.MeshPhysicalMaterial({
-      color: 0xb80c22,
-      metalness: 0.22,
-      roughness: 0.14,
+      color: 0xb00a20,
+      metalness: 0.2,
+      roughness: 0.15,
       clearcoat: 1.0,
       clearcoatRoughness: 0.08,
-      envMapIntensity: 1.25,
-      emissive: 0x2e0008,
-      emissiveIntensity: 0.14,
+      envMapIntensity: 1.1,
+      emissive: 0x220006,
+      emissiveIntensity: 0.06,
     });
 
     const cubeMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      metalness: 0.68,
-      roughness: 0.24,
-      envMapIntensity: 1.2,
-      emissive: 0x0e0a04,
-      emissiveIntensity: 0.12,
+      metalness: 0.65,
+      roughness: 0.26,
+      envMapIntensity: 1.0,
+      emissive: 0x0a0804,
+      emissiveIntensity: 0.05,
     });
 
     const caneMat = new THREE.MeshStandardMaterial({
       map: this.candyTex,
-      roughness: 0.35,
-      metalness: 0.08,
-      envMapIntensity: 0.9,
+      roughness: 0.38,
+      metalness: 0.06,
+      envMapIntensity: 0.8,
     });
 
     const makeItems = (count: number, scaleMin: number, scaleMax: number, ringBias: number): OrnamentDatum[] => {
       const list: OrnamentDatum[] = [];
       for (let i = 0; i < count; i++) {
-        // Golden-angle spiral distribution on the 7-tier pine surface
-        const h = 0.04 + Math.pow((i + 0.5) / count, 0.88) * 0.91;
+        const h = 0.08 + Math.pow((i + 0.5) / count, 0.88) * 0.84;
         const ang = i * 2.39996 + ringBias;
-        const r = pineRadius(h, ang) * (0.94 + Math.random() * 0.13);
+        const r = pineRadius(h, ang) * 1.03;
         const treePos = new THREE.Vector3(Math.cos(ang) * r, BASE_Y + 0.18 + h * TREE_H, Math.sin(ang) * r);
 
-        // Wide luxury galaxy scatter sphere
         const th = Math.random() * Math.PI * 2;
         const ph = Math.acos(2 * Math.random() - 1);
-        const rScat = 2.4 + Math.random() * 2.8;
+        const rScat = 2.6 + Math.random() * 2.6;
         const scatterPos = new THREE.Vector3(
           rScat * Math.sin(ph) * Math.cos(th),
           rScat * Math.cos(ph) * 0.78,
           rScat * Math.sin(ph) * Math.sin(th),
         );
 
-        // Exact sculpted Taubin 3D Heart shell so ornaments form a Jeweled 3D Heart!
         const heartPos = sampleTaubinSurface(1.58);
 
         list.push({
@@ -224,9 +285,9 @@ export class LuxuryOrnaments {
           heartPos,
           baseScale: scaleMin + Math.random() * (scaleMax - scaleMin),
           spin: new THREE.Vector3(
-            (Math.random() - 0.5) * 1.4,
-            (Math.random() - 0.5) * 1.4,
-            (Math.random() - 0.5) * 1.4,
+            (Math.random() - 0.5) * 1.3,
+            (Math.random() - 0.5) * 1.3,
+            (Math.random() - 0.5) * 1.3,
           ),
           phase: Math.random() * Math.PI * 2,
         });
@@ -252,21 +313,20 @@ export class LuxuryOrnaments {
       this.batches.push({ mesh, items });
     };
 
-    addBatch(sphereGeo, goldMat, makeItems(goldSphereCount, 0.72, 1.32, 0.0));
-    addBatch(sphereGeo.clone(), rubyMat, makeItems(rubySphereCount, 0.78, 1.38, 1.4));
+    addBatch(sphereGeo, goldMat, makeItems(goldSphereCount, 0.85, 1.25, 0.0));
+    addBatch(sphereGeo.clone(), rubyMat, makeItems(rubySphereCount, 0.88, 1.28, 1.4));
     addBatch(
       cubeGeo,
       cubeMat,
-      makeItems(cubeCount, 0.75, 1.35, 2.7),
+      makeItems(jewelCubeCount, 0.8, 1.2, 2.7),
       [
-        new THREE.Color('#0c6e38'),
-        new THREE.Color('#ffd866'),
-        new THREE.Color('#cc1c34'),
-        new THREE.Color('#2d6ae6'),
+        new THREE.Color('#2874f0'),
+        new THREE.Color('#f0c238'),
+        new THREE.Color('#c81c36'),
         new THREE.Color('#9c56e8'),
       ],
     );
-    addBatch(caneGeo, caneMat, makeItems(caneCount, 0.9, 1.35, 4.1));
+    addBatch(caneGeo, caneMat, makeItems(caneCount, 0.9, 1.25, 4.1));
   }
 
   update(
@@ -293,63 +353,58 @@ export class LuxuryOrnaments {
     const hcs = Math.cos(hAngle);
     const hsn = Math.sin(hAngle);
 
+    // Unified right-handed +Y rotation matching Three.js Object3D.rotation.y = +treeSpin!
     const tcs = Math.cos(treeSpin);
     const tsn = Math.sin(treeSpin);
 
-    // Animate Extruded Beveled 3D Star Topper
-    const starVis = showAlpha * (1 - openEase) * (1 - heartEase) * clamp((buildTime - 0.45) / 0.45, 0, 1);
-    this.starMesh.visible = starVis > 0.05;
-    this.starMesh.scale.setScalar(clamp(starVis, 0.001, 1) * (1 + Math.sin(elapsed * 3.0) * 0.06));
-    this.starMesh.rotation.y = elapsed * 0.85;
-    this.starMesh.rotation.z = Math.sin(elapsed * 1.2) * 0.08;
+    const treeForm = showAlpha * (1 - openEase) * (1 - heartEase);
 
-    // Update all 4 GPU InstancedMeshes with zero allocations
+    // Solid 3D Gift Boxes rotate in 100% lockstep with the tree!
+    this.giftsGroup.visible = treeForm > 0.04;
+    this.giftsGroup.rotation.y = treeSpin;
+    this.giftsGroup.scale.setScalar(clamp(treeForm, 0.001, 1));
+
+    // Extruded Beveled 3D Star rotates in 100% lockstep with the tree!
+    const starVis = treeForm * clamp((buildTime - 0.45) / 0.45, 0, 1);
+    this.starMesh.visible = starVis > 0.05;
+    this.starMesh.scale.setScalar(clamp(starVis, 0.001, 1) * (1 + Math.sin(elapsed * 2.8) * 0.05));
+    this.starMesh.rotation.y = treeSpin;
+
     const globalScale = clamp(showAlpha, 0, 1);
     for (let bi = 0; bi < this.batches.length; bi++) {
       const batch = this.batches[bi];
       const items = batch.items;
-      // Slightly shrink candy canes & emerald cubes during Heart so ruby+gold spheres shine brightest!
-      const heartScaleMul = bi === 0 || bi === 1 ? 0.72 : 0.36;
+      const heartScaleMul = bi === 0 || bi === 1 ? 0.78 : 0.42;
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
 
-        // Rotated tree position
+        // Exact right-handed +Y rotation: x' = x*cos + z*sin, z' = -x*sin + z*cos
         this.tmpTree.set(
-          it.treePos.x * tcs - it.treePos.z * tsn,
+          it.treePos.x * tcs + it.treePos.z * tsn,
           it.treePos.y,
-          it.treePos.x * tsn + it.treePos.z * tcs,
+          -it.treePos.x * tsn + it.treePos.z * tcs,
         );
 
-        // Interpolate Tree -> Scatter
         this.tmpPos.lerpVectors(this.tmpTree, it.scatterPos, openEase);
         if (openEase > 0.01) {
           this.tmpPos.y += Math.sin(elapsed * 0.9 + it.phase) * 0.16 * openEase;
         }
 
-        // Interpolate -> Jeweled 3D Heart
         if (heartEase > 0.005) {
           this.tmpHeart.set(
-            (it.heartPos.x * hcs - it.heartPos.z * hsn) * beat,
+            (it.heartPos.x * hcs + it.heartPos.z * hsn) * beat,
             it.heartPos.y * beat,
-            (it.heartPos.x * hsn + it.heartPos.z * hcs) * beat,
+            (-it.heartPos.x * hsn + it.heartPos.z * hcs) * beat,
           );
           this.tmpPos.lerp(this.tmpHeart, heartEase);
         }
 
         this.dummy.position.copy(this.tmpPos);
         if (openEase > 0.15) {
-          this.dummy.rotation.set(
-            elapsed * it.spin.x,
-            elapsed * it.spin.y,
-            elapsed * it.spin.z,
-          );
+          this.dummy.rotation.set(elapsed * it.spin.x, elapsed * it.spin.y, elapsed * it.spin.z);
         } else {
-          this.dummy.rotation.set(
-            Math.sin(elapsed * 0.7 + it.phase) * 0.12,
-            treeSpin + it.phase,
-            Math.cos(elapsed * 0.6 + it.phase) * 0.12,
-          );
+          this.dummy.rotation.set(0, treeSpin + it.phase, 0);
         }
 
         const sc = it.baseScale * globalScale * lerp(1.0, heartScaleMul, heartEase);

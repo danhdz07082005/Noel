@@ -305,8 +305,8 @@ export class BookScene {
   private setupComposer(): void {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Selective HDR Bloom: crisp luxury sparkle without washing out dark midnight sky or emerald pine!
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.28, 0.34, 0.96);
+    // Ultra-refined selective bloom: zero glare/haze, crisp emerald pine & solid wrapped gifts!
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.18, 0.28, 0.98);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }

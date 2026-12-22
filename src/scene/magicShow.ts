@@ -65,13 +65,13 @@ const SHOW_VERTEX = /* glsl */ `
       sin(t * 1.1 - aSeed * 11.0) * 0.62
     ) * uMorphOpen;
 
-    // 2. Lush 5-tier ASCII Christmas Tree + 6 Gift Boxes
+    // 2. Lush 7-tier Emerald Christmas Tree (unified right-handed +Y rotation!)
     float cs = cos(uTreeSpin);
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
-      aTreePos.x * cs - aTreePos.z * sn,
+      aTreePos.x * cs + aTreePos.z * sn,
       aTreePos.y,
-      aTreePos.x * sn + aTreePos.z * cs
+      -aTreePos.x * sn + aTreePos.z * cs
     );
 
     float openEase = uMorphOpen * uMorphOpen * (3.0 - 2.0 * uMorphOpen);
@@ -92,9 +92,9 @@ const SHOW_VERTEX = /* glsl */ `
       sin(uTime * 0.9 + aSeed * 31.0)
     ) * (0.018 + step(0.90, aSeed) * 0.055);
     vec3 heartPos = vec3(
-      aHeartPos.x * hcs - aHeartPos.z * hsn,
+      aHeartPos.x * hcs + aHeartPos.z * hsn,
       aHeartPos.y,
-      aHeartPos.x * hsn + aHeartPos.z * hcs
+      -aHeartPos.x * hsn + aHeartPos.z * hcs
     ) * beat + drift;
     pos = mix(pos, heartPos, heartEase);
 
@@ -118,10 +118,10 @@ const SHOW_VERTEX = /* glsl */ `
     float reveal = mix(buildReveal, 1.0, max(openEase, heartEase));
 
     float twinkle = 0.82 + 0.18 * sin(uTime * 4.2 + aSeed * 37.0);
-    float treeSz = 11.2 * aSizeMul;
+    float treeSz = 13.8 * aSizeMul;
     float heartSz = mix(7.6, 14.5, step(0.88, aSeed)) * (0.78 + fract(aSeed * 7.3) * 0.45);
     float sz = mix(mix(treeSz, 12.5 * aSizeMul, openEase), heartSz, heartEase);
-    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 2.2, 22.0);
+    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 2.5, 22.0);
 
     // Subtle 3D specular shading on sculpted heart front vs back
     float zDepth = clamp(1.18 - (-mvPos.z - 4.3) * 0.14, 0.42, 1.15);
@@ -203,35 +203,6 @@ const BASE_Y = -1.64;
 const TREE_H = 3.35;
 const TREE_R = 1.54;
 const TIERS = 7;
-
-const ORNAMENT_COLORS = [
-  new THREE.Color('#ff2e44'),
-  new THREE.Color('#ffd85c'),
-  new THREE.Color('#4aa2ff'),
-  new THREE.Color('#ff7ec8'),
-  new THREE.Color('#ff9d3b'),
-  new THREE.Color('#c274ff'),
-];
-
-const GIFT_SPECS: ReadonlyArray<{
-  deg: number;
-  dist: number;
-  sx: number;
-  sy: number;
-  sz: number;
-  yaw: number;
-  box: string;
-  ribbon: string;
-}> = [
-  { deg: 18, dist: 1.42, sx: 0.52, sy: 0.42, sz: 0.48, yaw: 0.35, box: '#9b64d8', ribbon: '#ffd85c' },
-  { deg: 64, dist: 1.32, sx: 0.46, sy: 0.54, sz: 0.44, yaw: -0.25, box: '#2db866', ribbon: '#ff3b48' },
-  { deg: 112, dist: 1.48, sx: 0.56, sy: 0.40, sz: 0.50, yaw: 0.62, box: '#e62e3d', ribbon: '#ffd85c' },
-  { deg: 158, dist: 1.36, sx: 0.44, sy: 0.46, sz: 0.44, yaw: -0.42, box: '#f0b63a', ribbon: '#e62e3d' },
-  { deg: 204, dist: 1.44, sx: 0.50, sy: 0.38, sz: 0.48, yaw: 0.18, box: '#3870f0', ribbon: '#ff6470' },
-  { deg: 250, dist: 1.38, sx: 0.52, sy: 0.48, sz: 0.48, yaw: -0.5, box: '#f07c2c', ribbon: '#ffd85c' },
-  { deg: 296, dist: 1.45, sx: 0.46, sy: 0.36, sz: 0.46, yaw: 0.48, box: '#e84888', ribbon: '#fff0b8' },
-  { deg: 340, dist: 1.28, sx: 0.42, sy: 0.36, sz: 0.42, yaw: 0.22, box: '#d82e44', ribbon: '#ffd85c' },
-];
 
 function pineRadius(h: number, ang = 0): number {
   const frac = (h * TIERS) % 1;
@@ -429,17 +400,12 @@ export class MagicShow {
     const scale = clamp(count / 3400, 0.65, 1.4);
     this.ornaments.rebuild(scale);
 
-    const groundN = Math.round(4800 * scale);
-    const trunkN = Math.round(520 * scale);
-    const bodyN = Math.round(19000 * scale);
-    const fairyLightN = Math.round(1400 * scale);
-    const garlandN = Math.round(4000 * scale);
-    const baubleCount = 24;
-    const ptsPerBauble = 28;
-    const baubleN = baubleCount * ptsPerBauble;
-    const ptsPerGift = Math.round(520 * scale);
-    const giftN = GIFT_SPECS.length * ptsPerGift;
-    const total = groundN + trunkN + bodyN + fairyLightN + garlandN + baubleN + giftN;
+    const groundN = Math.round(4200 * scale);
+    const trunkN = Math.round(680 * scale);
+    const bodyN = Math.round(26500 * scale);
+    const fairyLightN = Math.round(280 * scale);
+    const garlandN = Math.round(1800 * scale);
+    const total = groundN + trunkN + bodyN + fairyLightN + garlandN;
 
     const home = new Float32Array(total * 3);
     const tree = new Float32Array(total * 3);
@@ -574,113 +540,64 @@ export class MagicShow {
       push(Math.cos(a) * rad, BASE_Y + Math.random() * 0.42, Math.sin(a) * rad, 0.48, 0.3, 0.16, 7, 0.95, 0.0, 0.08);
     }
 
-    // 3. Lush 7-Tier Sculpted Royal Spruce Pine with snow-dusted bough tips!
+    // 3. Lush 7-Tier Rich Emerald Green Spruce Pine with crisp snow-dusted tips!
     for (let i = 0; i < bodyN; i++) {
-      const h = Math.pow(Math.random(), 0.84);
+      const h = Math.pow(Math.random(), 0.85);
       const a = Math.random() * Math.PI * 2;
-      const shell = 1 - Math.pow(Math.random(), 3.2) * 0.68;
+      const shell = 1 - Math.pow(Math.random(), 3.6) * 0.62;
       const rad = pineRadius(h, a) * shell;
-      const droop = -0.06 * shell * (1 - h);
+      const droop = -0.065 * shell * (1 - h);
       const k = Math.random();
-      const snowTip = shell > 0.93 && ((h * TIERS) % 1) < 0.24 && k > 0.52;
+      const snowTip = shell > 0.94 && ((h * TIERS) % 1) < 0.22 && k > 0.64;
       if (snowTip) {
-        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.86, 0.94, 1.0, 5, 0.92, 0.25, 0.12 + h * 0.65);
+        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.84, 0.94, 1.0, 5, 0.88, 0.12, 0.12 + h * 0.65);
       } else {
+        // Deep forest green inside -> vibrant lush emerald spruce on outer tips!
+        const lit = 0.45 + shell * 0.55;
         push(
           Math.cos(a) * rad,
           BASE_Y + 0.18 + h * TREE_H + droop,
           Math.sin(a) * rad,
-          (14 + 34 * k) / 255,
-          (102 + 132 * k) / 255,
-          (28 + 52 * k) / 255,
+          ((10 + 28 * k) * lit) / 255,
+          ((115 + 128 * k) * lit) / 255,
+          ((26 + 44 * k) * lit) / 255,
           2 + Math.floor(k * 6),
-          0.95,
+          1.05,
           0.0,
           0.12 + h * 0.65,
         );
       }
     }
 
-    // 3b. Warm Twinkling Champagne-Gold Fairy Lights nestled across all 7 tiers
+    // 3b. Delicate Warm Twinkling Fairy Light Pinpoints (tasteful, zero glare!)
     for (let i = 0; i < fairyLightN; i++) {
-      const h = 0.05 + Math.pow(Math.random(), 0.88) * 0.9;
+      const h = 0.06 + Math.pow(Math.random(), 0.88) * 0.88;
       const a = Math.random() * Math.PI * 2;
-      const rad = pineRadius(h, a) * (0.94 + Math.random() * 0.1);
-      const warm = Math.random() > 0.25;
+      const rad = pineRadius(h, a) * 1.02;
       push(
         Math.cos(a) * rad,
         BASE_Y + 0.18 + h * TREE_H,
         Math.sin(a) * rad,
-        warm ? 1.0 : 0.85,
-        warm ? 0.88 : 0.95,
-        warm ? 0.56 : 1.0,
-        10,
-        1.15,
         1.0,
+        0.90,
+        0.62,
+        10,
+        0.78,
+        0.85,
         0.5 + h * 0.4,
       );
     }
 
-    // 4. Double Intertwined Luxury Garlands (Crimson-Ruby + Champagne-Gold Ribbon!)
+    // 4. Slender Champagne-Gold & Crimson Spiral Ribbon Garland (refined, not blinding!)
     for (let i = 0; i < garlandN; i++) {
       const isGold = i % 2 === 0;
-      const h = 0.05 + (i / garlandN) * 0.88;
-      const ang = h * 5.8 * Math.PI * 2 + (isGold ? Math.PI : 0);
-      const rad = pineRadius(h, ang) * 1.055;
-      const bright = 0.92 + Math.random() * 0.18;
+      const h = 0.06 + (i / garlandN) * 0.86;
+      const ang = h * 5.2 * Math.PI * 2 + (isGold ? Math.PI : 0);
+      const rad = pineRadius(h, ang) * 1.035;
       if (isGold) {
-        push(Math.cos(ang) * rad, BASE_Y + 0.18 + h * TREE_H + (Math.random() - 0.5) * 0.04, Math.sin(ang) * rad, 1.0 * bright, 0.82 * bright, 0.36 * bright, 10, 1.15, 0.95, 0.62 + h * 0.35);
+        push(Math.cos(ang) * rad, BASE_Y + 0.18 + h * TREE_H, Math.sin(ang) * rad, 0.96, 0.78, 0.32, 5, 0.85, 0.35, 0.62 + h * 0.35);
       } else {
-        push(Math.cos(ang) * rad, BASE_Y + 0.18 + h * TREE_H + (Math.random() - 0.5) * 0.04, Math.sin(ang) * rad, 0.98 * bright, 0.16 * bright, 0.24 * bright, 5, 1.12, 0.88, 0.62 + h * 0.35);
-      }
-    }
-
-    // 5. Spherical Colorful Baubles
-    for (let b = 0; b < baubleCount; b++) {
-      const h = 0.08 + (b / baubleCount) * 0.82;
-      const a = (b * 2.39996) % (Math.PI * 2);
-      const rad = pineRadius(h, a) * 1.06;
-      const cx = Math.cos(a) * rad;
-      const cy = BASE_Y + 0.18 + h * TREE_H;
-      const cz = Math.sin(a) * rad;
-      const col = ORNAMENT_COLORS[b % ORNAMENT_COLORS.length];
-      for (let p = 0; p < ptsPerBauble; p++) {
-        const u = Math.random() * Math.PI * 2;
-        const v = Math.acos(2 * Math.random() - 1);
-        const br = 0.09;
-        push(cx + Math.sin(v) * Math.cos(u) * br, cy + Math.cos(v) * br, cz + Math.sin(v) * Math.sin(u) * br, col.r, col.g, col.b, p % 3 === 0 ? 11 : 9, 1.08, 0.95, 0.8 + (b / baubleCount) * 0.25);
-      }
-    }
-
-    // 6. Six Colorful 3D Wrapped Gift Boxes
-    for (let gi = 0; gi < GIFT_SPECS.length; gi++) {
-      const g = GIFT_SPECS[gi];
-      const radA = (g.deg * Math.PI) / 180;
-      const gcx = Math.cos(radA) * g.dist;
-      const gcy = BASE_Y + g.sy * 0.5;
-      const gcz = Math.sin(radA) * g.dist;
-      const boxCol = new THREE.Color(g.box);
-      const ribCol = new THREE.Color(g.ribbon);
-      const cyaw = Math.cos(g.yaw);
-      const syaw = Math.sin(g.yaw);
-
-      for (let p = 0; p < ptsPerGift; p++) {
-        const face = p % 6;
-        let lx = (Math.random() - 0.5) * g.sx;
-        let ly = (Math.random() - 0.5) * g.sy;
-        let lz = (Math.random() - 0.5) * g.sz;
-        if (face === 0) lx = g.sx * 0.5;
-        else if (face === 1) lx = -g.sx * 0.5;
-        else if (face === 2) ly = g.sy * 0.5;
-        else if (face === 3) ly = -g.sy * 0.5;
-        else if (face === 4) lz = g.sz * 0.5;
-        else lz = -g.sz * 0.5;
-
-        const isRibbon = Math.abs(lx) < g.sx * 0.14 || Math.abs(lz) < g.sz * 0.14;
-        const c = isRibbon ? ribCol : boxCol;
-        const rx = lx * cyaw + lz * syaw;
-        const rz = -lx * syaw + lz * cyaw;
-        push(gcx + rx, gcy + ly, gcz + rz, c.r, c.g, c.b, isRibbon ? 5 : 7, 0.92, isRibbon ? 0.55 : 0.0, 0.32 + gi * 0.08);
+        push(Math.cos(ang) * rad, BASE_Y + 0.18 + h * TREE_H, Math.sin(ang) * rad, 0.88, 0.16, 0.22, 5, 0.82, 0.25, 0.62 + h * 0.35);
       }
     }
 
@@ -822,18 +739,23 @@ export class MagicShow {
     const n = this.photoFrames.length;
     if (n > 0) {
       if (this.stage === 'tree') {
+        const tcs = Math.cos(this.treeSpin);
+        const tsn = Math.sin(this.treeSpin);
         for (let i = 0; i < n; i++) {
           const frame = this.photoFrames[i];
           frame.visible = true;
-          const h = 0.22 + ((i + 0.5) / n) * 0.58;
-          const ang = this.treeSpin + (i / n) * Math.PI * 2 + 0.5;
-          const rad = pineRadius(h, ang) + 0.34;
-          const tx = Math.cos(ang) * rad;
-          const ty = BASE_Y + 0.22 + h * TREE_H + Math.sin(this.elapsed * 1.4 + i) * 0.05;
-          const tz = Math.sin(ang) * rad;
-          frame.position.lerp(new THREE.Vector3(tx, ty, tz), clamp(dt * 5.5, 0, 1));
+          const h = 0.22 + ((i + 0.5) / n) * 0.56;
+          const baseAng = (i / n) * Math.PI * 2 + 0.5;
+          const rad = pineRadius(h, baseAng) + 0.28;
+          const bx = Math.cos(baseAng) * rad;
+          const bz = Math.sin(baseAng) * rad;
+          // Exact same right-handed +Y rotation as tree, ornaments, gifts & star!
+          const tx = bx * tcs + bz * tsn;
+          const tz = -bx * tsn + bz * tcs;
+          const ty = BASE_Y + 0.22 + h * TREE_H + Math.sin(this.elapsed * 1.4 + i) * 0.04;
+          frame.position.lerp(new THREE.Vector3(tx, ty, tz), clamp(dt * 6, 0, 1));
           frame.lookAt(tx * 2.2, ty + 0.15, tz * 2.2);
-          frame.scale.lerp(new THREE.Vector3(0.42, 0.42, 0.42), clamp(dt * 5.5, 0, 1));
+          frame.scale.lerp(new THREE.Vector3(0.38, 0.38, 0.38), clamp(dt * 6, 0, 1));
         }
       } else if (this.stage === 'explode') {
         const step = (Math.PI * 2) / n;
