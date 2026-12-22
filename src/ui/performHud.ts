@@ -22,8 +22,8 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '🕯️ 5 ngón tay = 5 ngọn nến · Vuốt ngang lật trang · 🤏 Cúi gần · ✊ Tắt nến · 1/2/3 đổi kiểu · Esc thoát'
-      : 'Rê chuột soi nến · Bấm hoặc kéo ngang lật trang · Space trang cuối Cây Thông · 1/2/3 đổi kiểu · Esc thoát';
+      ? '🕯️ 5 ngón = 5 nến · Vuốt lật trang · ✊→🖐️ Nổ bùm sách · ✊ Hợp Cây Thông · 🫰 Búng tay bắn tim · Esc thoát'
+      : 'Rê chuột soi nến · Space: Nổ bùm sách → Cây Thông → Sách · F: Búng tay bắn tim · ← → lật trang · 1/2/3 đổi kiểu · Esc thoát';
   };
 
   const scheduleHideHint = (ms: number) => {

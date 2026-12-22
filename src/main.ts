@@ -65,6 +65,24 @@ const scene = new BookScene(canvas, {
       audio.stopRevealLoop();
     }
   },
+  onMagicEffect: (kind) => {
+    if (kind === 'explode') {
+      audio.playExplodeBurst();
+      audio.stopRevealLoop();
+      showToast('💥 Cuốn sách nổ bùm! Giữ nắm tay (hoặc Space) để hợp thành Cây Thông 3D', 3000);
+    } else if (kind === 'tree') {
+      audio.playSnapChime();
+      audio.startRevealLoop();
+      hud.setFinaleMessageVisible(true);
+      showToast('🎄 Đã hợp thành Cây Thông Giáng Sinh! Búng tay (hoặc bấm F) bắn tim', 3000);
+    } else if (kind === 'hearts') {
+      audio.playSnapChime();
+      audio.playSparkle();
+    } else {
+      audio.stopRevealLoop();
+      hud.setFinaleMessageVisible(false);
+    }
+  },
 });
 
 const hud = mountPerformHud(performEl);
@@ -193,7 +211,9 @@ window.addEventListener('keydown', (e) => {
     scene.stepSpread(1);
   } else if (e.key === ' ') {
     e.preventDefault();
-    scene.toggleFinale();
+    scene.cycleMagicStage();
+  } else if (e.key === 'f' || e.key === 'F') {
+    scene.triggerSnapHearts();
   } else if (e.key === '1') {
     switchStyle('sketch');
   } else if (e.key === '2') {

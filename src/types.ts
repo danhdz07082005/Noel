@@ -62,6 +62,7 @@ export interface HandFrame {
   pose: BookPose;
   palmX: number;
   palmY: number;
+  snapDist: number;
   fingertips: FingertipState[];
   landmarks: Array<{ x: number; y: number; z: number }>;
   timestampMs: number;
@@ -79,6 +80,10 @@ export interface BookHandControl {
   flipDir: -1 | 0 | 1;
   zoomClose: boolean;
   candlesOut: boolean;
+  /** Freeform show triggers */
+  triggerExplode: boolean;
+  triggerGatherTree: boolean;
+  triggerSnapHearts: boolean;
   label: string;
 }
 

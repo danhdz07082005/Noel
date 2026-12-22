@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { clamp, lerp } from '../utils/math';
 import { BookFinale } from './bookFinale';
+import { MagicShow, type ShowStage } from './magicShow';
 import {
   COVER_FRAGMENT,
   FLAME_FRAGMENT,
@@ -49,6 +50,7 @@ export interface BookSceneCallbacks {
   onSpreadChange?: (spread: number, totalSpreads: number, label: string) => void;
   onFlipSound?: () => void;
   onFinaleChange?: (active: boolean) => void;
+  onMagicEffect?: (kind: 'explode' | 'tree' | 'book' | 'hearts') => void;
 }
 
 function extractDominantColor(img: HTMLImageElement): THREE.Color {
@@ -87,6 +89,7 @@ export class BookScene {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly bookGroup = new THREE.Group();
   private readonly finale = new BookFinale();
+  private readonly magic = new MagicShow();
 
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -159,6 +162,7 @@ export class BookScene {
     this.bookGroup.rotation.x = -0.14;
     this.scene.add(this.bookGroup);
     this.bookGroup.add(this.finale.group);
+    this.scene.add(this.magic.group);
 
     // Back velvet cover plate (sits underneath right pages)
     this.backCoverMat = new THREE.MeshBasicMaterial({ color: 0x3d101b });
@@ -485,6 +489,12 @@ export class BookScene {
       p.primary,
       this.photoAssets.map((a) => a.tint),
     );
+    this.magic.rebuildParticles(
+      Math.round(spec.treeParticles * 1.45),
+      dpr,
+      p.primary,
+      this.photoAssets.map((a) => a.tint),
+    );
 
     if (focusPhotoIndex !== undefined) {
       this.goToSpread(focusPhotoIndex + 1, false);
@@ -536,9 +546,42 @@ export class BookScene {
     this.goToSpread(this.spreadIndex + delta, true);
   }
 
+  getShowStage(): ShowStage {
+    return this.magic.getStage();
+  }
+
+  /** Cycles freely: Book -> Explode Boom -> Grand Christmas Tree -> Book */
+  cycleMagicStage(): ShowStage {
+    const cur = this.magic.getStage();
+    if (cur === 'book') {
+      this.magic.triggerExplosion();
+      this.callbacks.onMagicEffect?.('explode');
+      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '💥 Nổ bùm · Vẫy tay múa hạt · Nắm tay hợp Cây Thông');
+    } else if (cur === 'exploded') {
+      this.magic.triggerChristmasTree();
+      this.callbacks.onMagicEffect?.('tree');
+      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '🎄 Cây Thông Giáng Sinh 3D · 🫰 Búng tay bắn tim');
+    } else {
+      this.magic.returnToBook();
+      this.callbacks.onMagicEffect?.('book');
+      this.goToSpread(Math.max(1, this.spreadIndex), false);
+    }
+    return this.magic.getStage();
+  }
+
+  triggerSnapHearts(ndcX?: number, ndcY?: number): void {
+    const pt =
+      ndcX !== undefined && ndcY !== undefined
+        ? this.ndcToBookPlane(ndcX, ndcY)
+        : this.pointerActive
+          ? this.ndcToBookPlane(this.pointerNdc.x, this.pointerNdc.y)
+          : new THREE.Vector3(0, 0.2, 0.9);
+    this.magic.spawnHearts(pt);
+    this.callbacks.onMagicEffect?.('hearts');
+  }
+
   toggleFinale(): void {
-    if (this.isFinale()) this.goToSpread(1, true);
-    else this.goToSpread(this.getMaxSpread(), true);
+    this.cycleMagicStage();
   }
 
   applyHandControl(ctrl: BookHandControl): void {
@@ -563,10 +606,42 @@ export class BookScene {
       this.candlePowers[i] = lerp(this.candlePowers[i], c.lit ? 1.0 : 0.0, 0.25);
     }
 
+    // Freeform Finger Snap -> Flying Glowing 3D Hearts at ANY stage!
+    if (ctrl.triggerSnapHearts) {
+      this.triggerSnapHearts(ctrl.palmNdcX, ctrl.palmNdcY);
+    }
+
+    // Freeform Fist -> Open -> EXPLODE BOOK!
+    if (ctrl.triggerExplode) {
+      this.magic.triggerExplosion();
+      this.callbacks.onMagicEffect?.('explode');
+      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '💥 Nổ bùm · Vẫy tay múa hạt · Nắm tay hợp Cây Thông');
+      return;
+    }
+
+    // Freeform Fist Hold while exploded -> GATHER GRAND CHRISTMAS TREE!
+    if (ctrl.triggerGatherTree) {
+      if (this.magic.getStage() === 'exploded') {
+        this.magic.triggerChristmasTree();
+        this.callbacks.onMagicEffect?.('tree');
+        this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '🎄 Cây Thông Giáng Sinh 3D · 🫰 Búng tay bắn tim');
+        return;
+      }
+      if (this.magic.getStage() === 'tree') {
+        this.magic.returnToBook();
+        this.callbacks.onMagicEffect?.('book');
+        this.goToSpread(Math.max(1, this.spreadIndex), false);
+        return;
+      }
+    }
+
     if (ctrl.flipDir !== 0) {
-      this.stepSpread(ctrl.flipDir);
-    } else if (this.spreadIndex === 0 && ctrl.pose === 'open' && ctrl.candles.some((c) => c.lit)) {
-      // Gently awake spine glow when hand hovers near closed book
+      if (this.magic.getStage() === 'tree') {
+        this.magic.nudgeTreeSpin(ctrl.flipDir * 0.9);
+      } else if (this.magic.getStage() === 'book') {
+        this.stepSpread(ctrl.flipDir);
+      }
+    } else if (this.magic.getStage() === 'book' && this.spreadIndex === 0 && ctrl.pose === 'open' && ctrl.candles.some((c) => c.lit)) {
       this.frontCoverSheet.mat.uniforms.uAwake.value = lerp(
         this.frontCoverSheet.mat.uniforms.uAwake.value as number,
         1.0,
@@ -608,13 +683,15 @@ export class BookScene {
     this.bookGroup.rotation.y = lerp(this.bookGroup.rotation.y, this.handTiltX, clamp(dt * 5, 0, 1));
     this.bookGroup.rotation.x = lerp(this.bookGroup.rotation.x, baseRotX + this.handTiltY, clamp(dt * 4, 0, 1));
 
-    // Smooth camera lean-in on pinch / zoom or finale elevation
-    const targetCamZ = this.isFinale() ? 6.6 : this.handZoom || this.mouseZoom ? 4.35 : 5.85;
-    const targetCamY = this.isFinale() ? 0.85 : this.handZoom || this.mouseZoom ? 0.1 : 0.35;
+    // Smooth camera lean-in on pinch / zoom or finale elevation + explosion micro-shake
+    const shake = this.magic.getShakeOffset();
+    const isShow = this.magic.getStage() !== 'book';
+    const targetCamZ = isShow ? 6.5 : this.isFinale() ? 6.6 : this.handZoom || this.mouseZoom ? 4.35 : 5.85;
+    const targetCamY = isShow ? 0.25 : this.isFinale() ? 0.85 : this.handZoom || this.mouseZoom ? 0.1 : 0.35;
     this.camera.position.z = lerp(this.camera.position.z, targetCamZ, clamp(dt * 4.5, 0, 1));
-    this.camera.position.y = lerp(this.camera.position.y, targetCamY, clamp(dt * 4.5, 0, 1));
-    this.camera.position.x = Math.sin(this.elapsed * 0.25) * 0.12;
-    this.camera.lookAt(0, this.isFinale() ? 0.45 : 0, 0);
+    this.camera.position.y = lerp(this.camera.position.y, targetCamY, clamp(dt * 4.5, 0, 1)) + shake.y;
+    this.camera.position.x = Math.sin(this.elapsed * 0.25) * 0.12 + shake.x;
+    this.camera.lookAt(0, isShow ? 0.15 : this.isFinale() ? 0.45 : 0, 0);
 
     // Dynamic ambient room color tinted softly by the active page's dominant color!
     const baseBg = new THREE.Color(PALETTES[this.paletteId].bg);
@@ -659,7 +736,9 @@ export class BookScene {
       u.uAmbientLight.value = lerp(u.uAmbientLight.value as number, ambientTarget, clamp(dt * 5, 0, 1));
     }
 
-    this.finale.update(dt, openAmt, this.isFinale());
+    this.bookGroup.visible = this.magic.getStage() === 'book';
+    this.finale.update(dt, openAmt, this.isFinale() && this.magic.getStage() === 'book');
+    this.magic.update(dt, this.candlePositions[0], hasActiveHand || this.pointerActive);
     if (this.snowMat) this.snowMat.uniforms.uTime.value = this.elapsed;
 
     // Selective HDR Bloom on Medium/High, direct WebGL render on Low for weak GPUs

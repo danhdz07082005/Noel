@@ -28,9 +28,11 @@ function isFingerExtended(lm: Landmark[], tip: number, pip: number): boolean {
  * Extracts all 5 fingertips (4, 8, 12, 16, 20) as individual candle flames
  * plus clean pose classification (open / pinch / fist).
  */
-function analyzeHand(lm: Landmark[]): { pose: BookPose; fingertips: FingertipState[] } {
+function analyzeHand(lm: Landmark[]): { pose: BookPose; fingertips: FingertipState[]; snapDist: number } {
   const palmScale = Math.max(dist2d(lm[0], lm[9]), 0.001);
   const pinchRatio = dist2d(lm[4], lm[8]) / palmScale;
+  // Minimum of thumb-middle or thumb-index distance for crisp finger-snap detection
+  const snapDist = Math.min(dist2d(lm[4], lm[12]), dist2d(lm[4], lm[8])) / palmScale;
 
   const thumbLit = dist2d(lm[4], lm[17]) > palmScale * 0.72;
   const indexLit = isFingerExtended(lm, 8, 6);
@@ -48,16 +50,17 @@ function analyzeHand(lm: Landmark[]): { pose: BookPose; fingertips: FingertipSta
 
   const mainOpen = Number(indexLit) + Number(middleLit) + Number(ringLit) + Number(pinkyLit);
 
-  if (pinchRatio < 0.38) {
-    return { pose: 'pinch', fingertips };
-  }
   if (mainOpen === 0) {
     return {
       pose: 'fist',
+      snapDist,
       fingertips: fingertips.map((f) => ({ ...f, lit: false })),
     };
   }
-  return { pose: 'open', fingertips };
+  if (pinchRatio < 0.36 && mainOpen <= 2) {
+    return { pose: 'pinch', snapDist, fingertips };
+  }
+  return { pose: 'open', snapDist, fingertips };
 }
 
 export class HandTracker {
@@ -162,11 +165,12 @@ export class HandTracker {
       const result = this.landmarker.detectForVideo(this.videoEl, ts);
       if (!result.landmarks || result.landmarks.length === 0) return null;
       const lm = result.landmarks[0];
-      const { pose, fingertips } = analyzeHand(lm);
+      const { pose, fingertips, snapDist } = analyzeHand(lm);
       return {
         pose,
         palmX: lm[9].x,
         palmY: lm[9].y,
+        snapDist,
         fingertips,
         landmarks: lm,
         timestampMs: nowMs,
