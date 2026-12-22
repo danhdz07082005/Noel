@@ -52,6 +52,8 @@ const SHOW_VERTEX = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vGlyph;
+  varying float vOrbMix;
+  varying float vSparkle;
 
   void main() {
     // 1. Exploded swirling starfield sphere
@@ -74,16 +76,25 @@ const SHOW_VERTEX = /* glsl */ `
     float openEase = uMorphOpen * uMorphOpen * (3.0 - 2.0 * uMorphOpen);
     vec3 pos = mix(treePos, burstPos, openEase);
 
-    // 3. Giant Pulsing 3D Heart of Light!
+    // 3. Sculpted Silky 3D Heart of Light (realistic lub-dub heartbeat + gentle regal sway)
     float heartEase = uHeartAmt * uHeartAmt * (3.0 - 2.0 * uHeartAmt);
-    float beat = 1.0 + abs(sin(uTime * 2.8)) * 0.11;
-    float hcs = cos(uTime * 0.35);
-    float hsn = sin(uTime * 0.35);
+    float bt = mod(uTime * 1.15, 1.0);
+    float lub = exp(-pow((bt - 0.14) * 14.0, 2.0)) * 0.065;
+    float dub = exp(-pow((bt - 0.30) * 16.0, 2.0)) * 0.038;
+    float beat = 1.0 + lub + dub;
+    float hAngle = sin(uTime * 0.42) * 0.36;
+    float hcs = cos(hAngle);
+    float hsn = sin(hAngle);
+    vec3 drift = vec3(
+      sin(uTime * 1.3 + aSeed * 25.0),
+      cos(uTime * 1.1 + aSeed * 19.0),
+      sin(uTime * 0.9 + aSeed * 31.0)
+    ) * (0.018 + step(0.90, aSeed) * 0.055);
     vec3 heartPos = vec3(
       aHeartPos.x * hcs - aHeartPos.z * hsn,
       aHeartPos.y,
       aHeartPos.x * hsn + aHeartPos.z * hcs
-    ) * beat;
+    ) * beat + drift;
     pos = mix(pos, heartPos, heartEase);
 
     // 5-Fingertip subtle wind swirl
@@ -105,16 +116,21 @@ const SHOW_VERTEX = /* glsl */ `
     float buildReveal = smoothstep(aDelay - 0.12, aDelay + 0.25, uBuildTime);
     float reveal = mix(buildReveal, 1.0, max(openEase, heartEase));
 
-    float twinkle = 0.86 + 0.14 * sin(uTime * 3.8 + aSeed * 31.0);
-    float sz = mix(18.0, 21.5, max(openEase, heartEase)) * aSizeMul;
-    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 4.0, 32.0);
+    float twinkle = 0.82 + 0.18 * sin(uTime * 4.2 + aSeed * 37.0);
+    float treeSz = 13.5 * aSizeMul;
+    float heartSz = mix(9.5, 16.5, step(0.88, aSeed)) * (0.75 + fract(aSeed * 7.3) * 0.55);
+    float sz = mix(mix(treeSz, 14.5 * aSizeMul, openEase), heartSz, heartEase);
+    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 2.5, 24.0);
 
-    float depthShade = clamp(1.22 - (-mvPos.z - 4.2) * 0.12, 0.55, 1.15);
+    // Subtle 3D specular shading on sculpted heart front vs back
+    float zDepth = clamp(1.18 - (-mvPos.z - 4.3) * 0.14, 0.42, 1.15);
     vec3 baseCol = mix(aColor, aHeartColor, heartEase);
-    float bloomAmt = mix(aBloomBoost, 1.0, heartEase * 0.85);
-    vColor = baseCol * depthShade * mix(1.0, 1.45 * twinkle, bloomAmt);
-    vAlpha = clamp(uShowAlpha * reveal, 0.0, 1.0);
-    vGlyph = mix(aGlyph, 10.0, heartEase * 0.65);
+    float bloomAmt = mix(aBloomBoost, step(0.84, aSeed) * 0.85 + 0.18, heartEase);
+    vColor = baseCol * zDepth * mix(1.0, 1.38 * twinkle, bloomAmt);
+    vAlpha = clamp(uShowAlpha * reveal * mix(1.0, 0.88, heartEase), 0.0, 1.0);
+    vGlyph = aGlyph;
+    vOrbMix = max(heartEase, openEase * 0.92);
+    vSparkle = step(0.86, aSeed);
   }
 `;
 
@@ -124,13 +140,27 @@ const SHOW_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vGlyph;
+  varying float vOrbMix;
+  varying float vSparkle;
 
   void main() {
     if (vAlpha < 0.02) discard;
+
+    // Crisp ASCII glyph for Tree mode
     float slot = floor(vGlyph + 0.5);
     vec2 uv = vec2((slot + gl_PointCoord.x) / uGlyphCount, 1.0 - gl_PointCoord.y);
-    float mask = texture2D(uAtlas, uv).a;
-    if (mask < 0.08) discard;
+    float glyphMask = texture2D(uAtlas, uv).a;
+
+    // Silky luminous bokeh orb + delicate 4-point star glint for Heart & Starfield modes
+    vec2 p = gl_PointCoord - vec2(0.5);
+    float d = length(p);
+    float orbCore = exp(-d * d * 18.0);
+    float orbHalo = exp(-d * d * 5.5) * 0.42;
+    float starRays = (exp(-abs(p.x) * 24.0) * exp(-abs(p.y) * 5.0) + exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 5.0)) * 0.55 * vSparkle;
+    float orbMask = clamp(orbCore + orbHalo + starRays, 0.0, 1.0) * smoothstep(0.5, 0.36, d);
+
+    float mask = mix(glyphMask, orbMask, vOrbMix);
+    if (mask < 0.04) discard;
     gl_FragColor = vec4(vColor, mask * vAlpha);
   }
 `;
@@ -401,15 +431,15 @@ export class MagicShow {
       this.group.remove(this.particles);
     }
 
-    const scale = clamp(count / 3400, 0.65, 1.35);
-    const groundN = Math.round(2600 * scale);
-    const trunkN = 220;
-    const bodyN = Math.round(6200 * scale);
-    const garlandN = Math.round(1400 * scale);
-    const baubleCount = 26;
-    const ptsPerBauble = 24;
+    const scale = clamp(count / 3400, 0.65, 1.4);
+    const groundN = Math.round(5200 * scale);
+    const trunkN = Math.round(480 * scale);
+    const bodyN = Math.round(16500 * scale);
+    const garlandN = Math.round(3400 * scale);
+    const baubleCount = 36;
+    const ptsPerBauble = 38;
     const baubleN = baubleCount * ptsPerBauble;
-    const ptsPerGift = Math.round(220 * scale);
+    const ptsPerGift = Math.round(560 * scale);
     const giftN = GIFT_SPECS.length * ptsPerGift;
     const total = groundN + trunkN + bodyN + garlandN + baubleN + giftN;
 
@@ -446,22 +476,85 @@ export class MagicShow {
       tree[idx * 3 + 1] = ty;
       tree[idx * 3 + 2] = tz;
 
-      // Volumetric 3D parametric Heart target for EVERY particle!
-      const ht = Math.random() * Math.PI * 2;
-      const fill = Math.pow(Math.random(), 0.45);
-      const hx = 16 * Math.pow(Math.sin(ht), 3) * 0.115 * fill;
-      const hy =
-        (13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht)) * 0.115 * fill + 0.22;
-      const hz = (Math.random() - 0.5) * 0.95 * (1 - fill * 0.55);
+      // True Sculpted 4-Layer Silky 3D Heart using uniform Taubin 3D Implicit Heart Surface
+      // (Zero center seam, zero dark hole, 100% smooth plump 3D crystal heart!)
+      const layer = Math.random();
+      let hx = 0;
+      let hy = 0;
+      let hz = 0;
+      let hr = 1.0;
+      let hg = 0.2;
+      let hb = 0.4;
+
+      if (layer < 0.72) {
+        // Uniform rejection sampling on Taubin's 3D Heart: (x^2 + 2.25*z^2 + y^2 - 1)^3 - x^2*y^3 - 0.1125*z^2*y^3 <= 0
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        let fVal = 0;
+        for (let tries = 0; tries < 36; tries++) {
+          const rx = (Math.random() * 2 - 1) * 1.25;
+          const ry = (Math.random() * 2 - 1) * 1.25;
+          const rz = (Math.random() * 2 - 1) * 0.72;
+          const a = rx * rx + 2.25 * rz * rz + ry * ry - 1;
+          const f = a * a * a - rx * rx * ry * ry * ry - 0.1125 * rz * rz * ry * ry * ry;
+          if (f <= 0) {
+            sx = rx;
+            sy = ry;
+            sz = rz;
+            fVal = f;
+            break;
+          }
+        }
+        // Push outer 55% slightly toward surface for a crisp sculpted 3D shell, keep inner 45% velvety core
+        const isShell = fVal > -0.14;
+        const sc = 1.56;
+        hx = sx * sc;
+        hy = sy * sc + 0.18;
+        hz = sz * sc;
+        if (isShell) {
+          const highlight = Math.max(0, 1 - Math.abs(sz) * 1.3);
+          hr = 1.0;
+          hg = 0.22 + highlight * 0.34;
+          hb = 0.46 + highlight * 0.24;
+        } else {
+          hr = 0.96;
+          hg = 0.08 + Math.max(0, sy) * 0.14;
+          hb = 0.28 + Math.max(0, sy) * 0.16;
+        }
+      } else if (layer < 0.88) {
+        // Crisp glowing rose-gold silhouette contour (arc-length balanced, no vertical seam!)
+        const ht = Math.random() * Math.PI * 2;
+        const bx = 16 * Math.pow(Math.sin(ht), 3) * 0.112;
+        const by = (13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht)) * 0.112;
+        const rim = 0.99 + (Math.random() - 0.5) * 0.035;
+        hx = bx * rim;
+        hy = by * rim + 0.22;
+        hz = (Math.random() - 0.5) * 0.14;
+        const goldMix = Math.random() > 0.55 ? 1 : 0;
+        hr = 1.0;
+        hg = goldMix ? 0.80 : 0.46;
+        hb = goldMix ? 0.56 : 0.66;
+      } else {
+        // Floating champagne-gold fairy dust aura around the 3D Heart
+        const ht = Math.random() * Math.PI * 2;
+        const bx = 16 * Math.pow(Math.sin(ht), 3) * 0.112;
+        const by = (13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht)) * 0.112;
+        const halo = 1.08 + Math.pow(Math.random(), 1.35) * 0.36;
+        hx = bx * halo + (Math.random() - 0.5) * 0.2;
+        hy = by * halo + 0.22 + (Math.random() - 0.5) * 0.2;
+        hz = (Math.random() - 0.5) * 1.1;
+        hr = 1.0;
+        hg = 0.86;
+        hb = 0.58;
+      }
+
       heart[idx * 3] = hx;
       heart[idx * 3 + 1] = hy;
       heart[idx * 3 + 2] = hz;
-
-      // Warm rose-pink to champagne-gold gradient across the 3D Heart
-      const edgeGlow = fill > 0.82 ? 1.0 : 0.0;
-      heartColors[idx * 3] = edgeGlow > 0.5 ? 1.0 : 0.96;
-      heartColors[idx * 3 + 1] = edgeGlow > 0.5 ? 0.82 : 0.32 + (1 - fill) * 0.25;
-      heartColors[idx * 3 + 2] = edgeGlow > 0.5 ? 0.55 : 0.52 + (1 - fill) * 0.2;
+      heartColors[idx * 3] = hr;
+      heartColors[idx * 3 + 1] = hg;
+      heartColors[idx * 3 + 2] = hb;
 
       const th = Math.random() * Math.PI * 2;
       const ph = Math.acos(2 * Math.random() - 1);
