@@ -42,10 +42,12 @@ const SHOW_VERTEX = /* glsl */ `
   uniform float uTime;
   uniform float uShowAlpha;
   uniform float uMorphOpen;
+  uniform float uPhotoFocus;
   uniform float uHeartAmt;
   uniform float uBuildTime;
   uniform float uTreeSpin;
   uniform float uPixelRatio;
+  uniform vec3 uAccent;
   uniform vec3 uFingers[5];
   uniform float uFingerPow[5];
   uniform vec2 uHandVel;
@@ -57,15 +59,15 @@ const SHOW_VERTEX = /* glsl */ `
   varying float vSparkle;
 
   void main() {
-    // 1. Exploded swirling starfield sphere
-    float t = uTime * (0.85 + fract(aSeed * 4.3) * 0.6) + aSeed * 6.28318;
-    vec3 burstPos = position + aBurstVel * (1.5 + uMorphOpen * 2.4) + vec3(
-      sin(t + aSeed * 9.0) * 0.62,
-      cos(t * 0.9 + aSeed * 7.0) * 0.52,
-      sin(t * 1.1 - aSeed * 11.0) * 0.62
-    ) * uMorphOpen;
+    // 1. Dreamy Starfield Backdrop (kept strictly BEHIND the photos: z <= 0.6, never blocking faces!)
+    float t = uTime * (0.45 + fract(aSeed * 4.3) * 0.35) + aSeed * 6.28318;
+    vec3 burstPos = vec3(
+      aBurstVel.x * 4.6 + sin(t + aSeed * 9.0) * 0.45,
+      aBurstVel.y * 3.1 + cos(t * 0.9 + aSeed * 7.0) * 0.38,
+      -abs(aBurstVel.z) * 3.2 - 0.6 + sin(t * 0.8 - aSeed * 11.0) * 0.3
+    );
 
-    // 2. Lush 7-tier Emerald Christmas Tree (unified right-handed +Y rotation!)
+    // 2. Lush 7-tier Deep Evergreen Christmas Tree (unified right-handed +Y rotation!)
     float cs = cos(uTreeSpin);
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
@@ -80,17 +82,17 @@ const SHOW_VERTEX = /* glsl */ `
     // 3. Sculpted Silky 3D Heart of Light (realistic lub-dub heartbeat + gentle regal sway)
     float heartEase = uHeartAmt * uHeartAmt * (3.0 - 2.0 * uHeartAmt);
     float bt = mod(uTime * 1.15, 1.0);
-    float lub = exp(-pow((bt - 0.14) * 14.0, 2.0)) * 0.065;
-    float dub = exp(-pow((bt - 0.30) * 16.0, 2.0)) * 0.038;
+    float lub = exp(-pow((bt - 0.14) * 14.0, 2.0)) * 0.06;
+    float dub = exp(-pow((bt - 0.30) * 16.0, 2.0)) * 0.035;
     float beat = 1.0 + lub + dub;
-    float hAngle = sin(uTime * 0.42) * 0.36;
+    float hAngle = sin(uTime * 0.42) * 0.34;
     float hcs = cos(hAngle);
     float hsn = sin(hAngle);
     vec3 drift = vec3(
-      sin(uTime * 1.3 + aSeed * 25.0),
-      cos(uTime * 1.1 + aSeed * 19.0),
-      sin(uTime * 0.9 + aSeed * 31.0)
-    ) * (0.018 + step(0.90, aSeed) * 0.055);
+      sin(uTime * 1.2 + aSeed * 25.0),
+      cos(uTime * 1.0 + aSeed * 19.0),
+      sin(uTime * 0.8 + aSeed * 31.0)
+    ) * (0.014 + step(0.90, aSeed) * 0.045);
     vec3 heartPos = vec3(
       aHeartPos.x * hcs + aHeartPos.z * hsn,
       aHeartPos.y,
@@ -99,14 +101,14 @@ const SHOW_VERTEX = /* glsl */ `
     pos = mix(pos, heartPos, heartEase);
 
     // 5-Fingertip subtle wind swirl
-    if (uShowAlpha > 0.05 && heartEase < 0.7) {
+    if (uShowAlpha > 0.05 && heartEase < 0.7 && uPhotoFocus < 0.5) {
       for (int i = 0; i < 5; i++) {
         if (uFingerPow[i] > 0.05) {
           vec3 toF = uFingers[i] - pos;
           float d = length(toF) + 0.001;
           float reach = exp(-d * 0.85) * uFingerPow[i] * (1.0 - heartEase);
           vec3 tangent = normalize(vec3(-toF.y, toF.x, toF.z * 0.35) + vec3(0.001));
-          pos += tangent * (reach * 0.42) + vec3(uHandVel.x, uHandVel.y, 0.0) * (reach * 2.8);
+          pos += tangent * (reach * 0.36) + vec3(uHandVel.x, uHandVel.y, 0.0) * (reach * 2.2);
         }
       }
     }
@@ -117,21 +119,28 @@ const SHOW_VERTEX = /* glsl */ `
     float buildReveal = smoothstep(aDelay - 0.12, aDelay + 0.25, uBuildTime);
     float reveal = mix(buildReveal, 1.0, max(openEase, heartEase));
 
-    float twinkle = 0.85 + 0.15 * sin(uTime * 4.2 + aSeed * 37.0);
-    float treeSz = 16.5 * aSizeMul;
-    float heartSz = mix(7.6, 14.5, step(0.88, aSeed)) * (0.78 + fract(aSeed * 7.3) * 0.45);
-    float sz = mix(mix(treeSz, 12.5 * aSizeMul, openEase), heartSz, heartEase);
-    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 3.0, 24.0);
+    float twinkle = 0.78 + 0.22 * sin(uTime * 3.8 + aSeed * 37.0);
+    float treeSz = 14.5 * aSizeMul;
+    float starSz = mix(4.2, 10.5, step(0.88, aSeed)) * (0.7 + fract(aSeed * 5.7) * 0.6);
+    float heartSz = mix(8.5, 13.5, step(0.88, aSeed)) * (0.8 + fract(aSeed * 7.3) * 0.4);
+    float sz = mix(mix(treeSz, starSz, openEase), heartSz, heartEase);
+    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 1.8, 20.0);
 
-    // Properly centered depth lighting for camera at z = 6.5 so emerald pine pops vividly!
-    float zDepth = clamp(1.28 - (-mvPos.z - 5.6) * 0.16, 0.58, 1.32);
-    vec3 baseCol = mix(aColor, aHeartColor, heartEase);
-    float bloomAmt = mix(aBloomBoost, step(0.84, aSeed) * 0.85 + 0.18, heartEase);
-    vColor = baseCol * zDepth * mix(1.0, 1.38 * twinkle, bloomAmt);
-    vAlpha = clamp(uShowAlpha * reveal * mix(1.0, 0.88, heartEase), 0.0, 1.0);
+    // Rich 3D shading for evergreen pine + golden starfield transformation during EXPLODE/PHOTO!
+    float zDepth = clamp(1.12 - (-mvPos.z - 5.8) * 0.14, 0.52, 1.12);
+    vec3 starCol = mix(uAccent, vec3(1.0, 0.96, 0.88), fract(aSeed * 13.7));
+    vec3 treeOrStar = mix(aColor, starCol * twinkle, openEase);
+    vec3 baseCol = mix(treeOrStar, aHeartColor, heartEase);
+    float bloomAmt = mix(mix(aBloomBoost, step(0.88, aSeed) * 0.55, openEase), step(0.86, aSeed) * 0.55 + 0.1, heartEase);
+    vColor = baseCol * zDepth * mix(1.0, 1.28 * twinkle, bloomAmt);
+
+    // Keep starfield delicate & non-intrusive behind photos (especially during PHOTO closeup!)
+    float starFade = mix(0.46, 0.22, uPhotoFocus) * (0.35 + 0.65 * step(0.55, aSeed));
+    float modeAlpha = mix(mix(1.0, starFade, openEase), 0.68, heartEase);
+    vAlpha = clamp(uShowAlpha * reveal * modeAlpha, 0.0, 1.0);
     vGlyph = aGlyph;
-    vOrbMix = max(heartEase, openEase * 0.92);
-    vSparkle = step(0.86, aSeed);
+    vOrbMix = max(heartEase, openEase);
+    vSparkle = step(0.88, aSeed);
   }
 `;
 
@@ -145,23 +154,23 @@ const SHOW_FRAGMENT = /* glsl */ `
   varying float vSparkle;
 
   void main() {
-    if (vAlpha < 0.02) discard;
+    if (vAlpha < 0.015) discard;
 
     // Crisp ASCII glyph for Tree mode
     float slot = floor(vGlyph + 0.5);
     vec2 uv = vec2((slot + gl_PointCoord.x) / uGlyphCount, 1.0 - gl_PointCoord.y);
     float glyphMask = texture2D(uAtlas, uv).a;
 
-    // Silky luminous bokeh orb + delicate 4-point star glint for Heart & Starfield modes
+    // Silky velvet radial bokeh orb + delicate 4-point star glint for Starfield & Heart modes
     vec2 p = gl_PointCoord - vec2(0.5);
     float d = length(p);
-    float orbCore = exp(-d * d * 18.0);
-    float orbHalo = exp(-d * d * 5.5) * 0.42;
-    float starRays = (exp(-abs(p.x) * 24.0) * exp(-abs(p.y) * 5.0) + exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 5.0)) * 0.55 * vSparkle;
-    float orbMask = clamp(orbCore + orbHalo + starRays, 0.0, 1.0) * smoothstep(0.5, 0.36, d);
+    float orbCore = exp(-d * d * 11.0);
+    float orbHalo = exp(-d * d * 4.5) * 0.45;
+    float starRays = (exp(-abs(p.x) * 24.0) * exp(-abs(p.y) * 5.0) + exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 5.0)) * 0.45 * vSparkle;
+    float orbMask = clamp(orbCore + orbHalo + starRays, 0.0, 1.0) * smoothstep(0.5, 0.34, d);
 
     float mask = mix(glyphMask, orbMask, vOrbMix);
-    if (mask < 0.04) discard;
+    if (mask < 0.03) discard;
     gl_FragColor = vec4(vColor, mask * vAlpha);
   }
 `;
@@ -249,6 +258,7 @@ export class MagicShow {
   private stage: ShowStage = 'tree';
   private showAlpha = 1;
   private morphOpen = 0;
+  private photoFocus = 0;
   private heartAmt = 0;
   private buildTime = 3.0;
   private treeSpin = 0;
@@ -318,6 +328,12 @@ export class MagicShow {
     return this.stage;
   }
 
+  setAccent(hex: string): void {
+    this.primaryColor.set(hex);
+    if (this.partMat) (this.partMat.uniforms.uAccent.value as THREE.Color).set(hex);
+    this.smokeMat.uniforms.uSmokeColor.value.set(hex);
+  }
+
   setStage(next: ShowStage): void {
     if (next === this.stage) return;
     if (next === 'explode') {
@@ -359,19 +375,27 @@ export class MagicShow {
     textures.forEach((tex) => {
       const holder = new THREE.Group();
 
-      // Golden border frame slightly behind photo
+      // Golden border frame (front) + deep burgundy-velvet backing (back, never ugly pale beige!)
       const borderMat = new THREE.MeshBasicMaterial({
-        color: borderColor.clone().multiplyScalar(1.15),
-        side: THREE.DoubleSide,
+        color: borderColor.clone().multiplyScalar(0.95),
+        side: THREE.FrontSide,
       });
       const borderMesh = new THREE.Mesh(frameGeo.clone(), borderMat);
-      borderMesh.position.z = -0.01;
+      borderMesh.position.z = -0.008;
       holder.add(borderMesh);
 
-      // Crisp photo face (toneMapped: false & capped safely so faces stay razor sharp!)
+      const backMat = new THREE.MeshBasicMaterial({
+        color: 0x2a0f19,
+        side: THREE.BackSide,
+      });
+      const backMesh = new THREE.Mesh(frameGeo.clone(), backMat);
+      backMesh.position.z = -0.012;
+      holder.add(backMesh);
+
+      // Crisp photo face
       const photoMat = new THREE.MeshBasicMaterial({
         map: tex,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
       });
       const photoMesh = new THREE.Mesh(photoGeo.clone(), photoMat);
       holder.add(photoMesh);
@@ -471,35 +495,34 @@ export class MagicShow {
       let hb = 0.44;
 
       if (layer < 0.62) {
-        // Layer 1 (62%): Razor-sharp, silky sculpted 3D Crystal Heart Surface Shell
-        const r = rSurf * (0.985 + Math.random() * 0.02);
+        // Layer 1 (62%): Silky sculpted 3D Crystal Heart Surface (deep rose-ruby to soft luminous pink, zero chalky white!)
+        const r = rSurf * (0.982 + Math.random() * 0.022);
         hx = dx * r * sc;
         hy = (dy * r + 0.14) * sc + 0.05;
         hz = dz * r * sc;
-        // Natural 3D Fresnel-like rim & lobe glow (bright rose-gold on silhouette edges, vibrant ruby-pink on front)
-        const rimGlow = clamp(1 - Math.abs(dz) * 1.9, 0, 1);
-        const lobeLight = clamp((dy + 0.4) * 0.7, 0, 1);
-        hr = 1.0;
-        hg = 0.16 + rimGlow * 0.48 + lobeLight * 0.12;
-        hb = 0.36 + rimGlow * 0.28 + lobeLight * 0.1;
-      } else if (layer < 0.88) {
-        // Layer 2 (26%): Soft glowing velvety ruby-crimson interior core
-        const r = rSurf * (0.25 + Math.pow(Math.random(), 0.7) * 0.72);
-        hx = dx * r * sc;
-        hy = (dy * r + 0.14) * sc + 0.05;
-        hz = dz * r * sc;
+        const rimGlow = clamp(1 - Math.abs(dz) * 1.85, 0, 1);
+        const lobeLight = clamp((dy + 0.4) * 0.6, 0, 1);
         hr = 0.96;
-        hg = 0.07 + (1 - r / Math.max(rSurf, 0.01)) * 0.14;
-        hb = 0.24 + (1 - r / Math.max(rSurf, 0.01)) * 0.16;
+        hg = 0.14 + rimGlow * 0.28 + lobeLight * 0.08;
+        hb = 0.30 + rimGlow * 0.22 + lobeLight * 0.08;
+      } else if (layer < 0.88) {
+        // Layer 2 (26%): Deep velvety ruby-crimson interior core
+        const r = rSurf * (0.20 + Math.pow(Math.random(), 0.72) * 0.76);
+        hx = dx * r * sc;
+        hy = (dy * r + 0.14) * sc + 0.05;
+        hz = dz * r * sc;
+        hr = 0.82;
+        hg = 0.05 + (1 - r / Math.max(rSurf, 0.01)) * 0.10;
+        hb = 0.18 + (1 - r / Math.max(rSurf, 0.01)) * 0.12;
       } else {
-        // Layer 3 (12%): Delicate champagne-gold fairy sparkles gently floating around the EXACT same heart contour
-        const r = rSurf * (1.05 + Math.pow(Math.random(), 1.5) * 0.28);
+        // Layer 3 (12%): Delicate champagne-gold fairy sparkles floating gently around the heart contour
+        const r = rSurf * (1.06 + Math.pow(Math.random(), 1.5) * 0.26);
         hx = dx * r * sc;
         hy = (dy * r + 0.14) * sc + 0.05;
         hz = dz * r * sc;
         hr = 1.0;
-        hg = 0.86;
-        hb = 0.58;
+        hg = 0.82;
+        hb = 0.50;
       }
 
       heart[idx * 3] = hx;
@@ -542,31 +565,31 @@ export class MagicShow {
       push(Math.cos(a) * rad, BASE_Y + Math.random() * 0.42, Math.sin(a) * rad, 0.48, 0.3, 0.16, 7, 0.95, 0.0, 0.08);
     }
 
-    // 3. Ultra-Dense 44k-Point 7-Tier Vibrant Emerald Spruce Pine with snow-dusted tips!
+    // 3. Ultra-Dense 44k-Point 7-Tier Rich Deep Christmas Evergreen Pine (NO chalky mint blowout!)
     for (let i = 0; i < bodyN; i++) {
       const h = Math.pow(Math.random(), 0.84);
       const a = Math.random() * Math.PI * 2;
-      // Concentrate 80% of needles near the crisp outer pine bough silhouette so every tier pops sharply!
       const shell = 1 - Math.pow(Math.random(), 4.2) * 0.55;
       const rad = pineRadius(h, a) * shell;
       const droop = -0.065 * shell * (1 - h);
       const k = Math.random();
-      const snowTip = shell > 0.95 && ((h * TIERS) % 1) < 0.2 && k > 0.68;
+      const snowTip = shell > 0.96 && ((h * TIERS) % 1) < 0.16 && k > 0.74;
       if (snowTip) {
-        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.88, 0.96, 1.0, 11, 0.9, 0.1, 0.12 + h * 0.65);
+        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.82, 0.92, 0.98, 11, 0.85, 0.08, 0.12 + h * 0.65);
       } else {
-        // Rich, unmistakable vibrant emerald-to-bright-spruce greens!
-        const lit = 0.62 + shell * 0.48;
-        const fullerGlyph = 5 + Math.floor(k * 7); // *, x, #, %, @, ✦, ● -> rich full pine needles!
+        // True deep-to-rich Christmas evergreen (#063b1c inside -> #188c42 outer tips, never pale mint!)
+        const tierShade = 0.68 + 0.32 * (1 - ((h * TIERS) % 1));
+        const lit = (0.38 + shell * 0.62) * tierShade;
+        const fullerGlyph = 5 + Math.floor(k * 5);
         push(
           Math.cos(a) * rad,
           BASE_Y + 0.18 + h * TREE_H + droop,
           Math.sin(a) * rad,
-          ((18 + 46 * k) * lit) / 255,
-          ((158 + 96 * k) * lit) / 255,
-          ((42 + 64 * k) * lit) / 255,
-          fullerGlyph > 9 ? 9 : fullerGlyph,
-          1.12,
+          ((8 + 18 * k) * lit) / 255,
+          ((96 + 86 * k) * lit) / 255,
+          ((22 + 34 * k) * lit) / 255,
+          fullerGlyph,
+          1.08,
           0.0,
           0.12 + h * 0.65,
         );
@@ -627,10 +650,12 @@ export class MagicShow {
         uTime: { value: this.elapsed },
         uShowAlpha: { value: this.showAlpha },
         uMorphOpen: { value: this.morphOpen },
+        uPhotoFocus: { value: this.photoFocus },
         uHeartAmt: { value: this.heartAmt },
         uBuildTime: { value: this.buildTime },
         uTreeSpin: { value: this.treeSpin },
         uPixelRatio: { value: this.pixelRatio },
+        uAccent: { value: this.primaryColor.clone() },
         uFingers: { value: this.fingerVecs },
         uFingerPow: { value: this.fingerPows },
         uHandVel: { value: new THREE.Vector2(0, 0) },
@@ -683,12 +708,14 @@ export class MagicShow {
 
     const targetShow = this.stage === 'book' ? 0 : 1;
     const targetOpen = this.stage === 'explode' || this.stage === 'photo' ? 1 : 0;
+    const targetPhoto = this.stage === 'photo' ? 1 : 0;
     const targetHeart = this.stage === 'heart' ? 1 : 0;
 
     this.showAlpha = lerp(this.showAlpha, targetShow, clamp(dt * 4.5, 0, 1));
     this.morphOpen = lerp(this.morphOpen, targetOpen, clamp(dt * 4.2, 0, 1));
+    this.photoFocus = lerp(this.photoFocus, targetPhoto, clamp(dt * 5.0, 0, 1));
     this.heartAmt = lerp(this.heartAmt, targetHeart, clamp(dt * 4.0, 0, 1));
-    this.treeSpin += dt * (this.stage === 'tree' ? 0.5 : 0.18);
+    this.treeSpin += dt * (this.stage === 'tree' ? 0.42 : 0.15);
 
     // Smoothly spring-glide the selected photo right to center-front (never snaps back!)
     if (this.stage === 'explode') {
@@ -706,6 +733,7 @@ export class MagicShow {
       u.uTime.value = this.elapsed;
       u.uShowAlpha.value = this.showAlpha;
       u.uMorphOpen.value = this.morphOpen;
+      u.uPhotoFocus.value = this.photoFocus;
       u.uHeartAmt.value = this.heartAmt;
       u.uBuildTime.value = this.buildTime;
       u.uTreeSpin.value = this.treeSpin;
@@ -781,8 +809,8 @@ export class MagicShow {
           const frame = this.photoFrames[i];
           if (i === this.selectedPhotoIdx) {
             frame.visible = true;
-            frame.position.lerp(new THREE.Vector3(0, 0.08, 2.35), clamp(dt * 7, 0, 1));
-            frame.scale.lerp(new THREE.Vector3(1.85, 1.85, 1.85), clamp(dt * 7, 0, 1));
+            frame.position.lerp(new THREE.Vector3(0, 0.06, 2.55), clamp(dt * 7, 0, 1));
+            frame.scale.lerp(new THREE.Vector3(1.58, 1.58, 1.58), clamp(dt * 7, 0, 1));
             frame.lookAt(camera.position);
           } else {
             frame.scale.lerp(new THREE.Vector3(0.001, 0.001, 0.001), clamp(dt * 8, 0, 1));

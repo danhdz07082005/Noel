@@ -271,13 +271,13 @@ export class LuxuryOrnaments {
         const r = pineRadius(h, ang) * 1.03;
         const treePos = new THREE.Vector3(Math.cos(ang) * r, BASE_Y + 0.18 + h * TREE_H, Math.sin(ang) * r);
 
+        // Keep scattered 3D ornaments strictly BEHIND the photos (z <= -0.3) so they NEVER block faces!
         const th = Math.random() * Math.PI * 2;
-        const ph = Math.acos(2 * Math.random() - 1);
-        const rScat = 2.6 + Math.random() * 2.6;
+        const rXy = 1.9 + Math.random() * 2.8;
         const scatterPos = new THREE.Vector3(
-          rScat * Math.sin(ph) * Math.cos(th),
-          rScat * Math.cos(ph) * 0.78,
-          rScat * Math.sin(ph) * Math.sin(th),
+          Math.cos(th) * rXy,
+          (Math.random() - 0.5) * 4.4,
+          -0.4 - Math.random() * 3.4,
         );
 
         const heartPos = sampleTaubinSurface(1.58);
@@ -377,7 +377,8 @@ export class LuxuryOrnaments {
     for (let bi = 0; bi < this.batches.length; bi++) {
       const batch = this.batches[bi];
       const items = batch.items;
-      const heartScaleMul = bi === 0 || bi === 1 ? 0.78 : 0.42;
+      // During HEART, keep ONLY sleek gold & ruby spheres; hide blue/purple cubes & candy canes cleanly!
+      const heartScaleMul = bi === 0 || bi === 1 ? 0.65 : 0.0;
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];

@@ -458,6 +458,7 @@ export class BookScene {
 
     const p = PALETTES[config.palette];
     this.handVisual.setAccent(p.primary);
+    this.magic.setAccent(p.primary);
     document.documentElement.style.setProperty('--bg', p.bg);
     document.documentElement.style.setProperty('--accent', p.primary);
 
