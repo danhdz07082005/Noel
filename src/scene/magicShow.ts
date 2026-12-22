@@ -8,34 +8,27 @@ const SHOW_VERTEX = /* glsl */ `
   attribute float aSeed;
 
   uniform float uTime;
-  uniform float uBurstAmt;
-  uniform float uTreeAmt;
+  uniform float uShowAlpha;
+  uniform float uMorphOpen;
   uniform float uTreeSpin;
   uniform float uPixelRatio;
-  uniform vec3 uHand;
-  uniform float uHandActive;
+  uniform vec3 uFingers[5];
+  uniform float uFingerPow[5];
+  uniform vec2 uHandVel;
 
   varying vec3 vColor;
   varying float vAlpha;
 
   void main() {
-    // 1. Exploded swirling cosmos around the hand
+    // 1. Exploded swirling cosmos around the magician's hands
     float t = uTime * (0.85 + fract(aSeed * 4.3) * 0.6) + aSeed * 6.28318;
-    vec3 burstPos = position + aBurstVel * (1.2 + uBurstAmt * 2.1) + vec3(
-      sin(t + aSeed * 9.0) * 0.65,
-      cos(t * 0.9 + aSeed * 7.0) * 0.55,
-      sin(t * 1.1 - aSeed * 11.0) * 0.65
-    ) * uBurstAmt;
+    vec3 burstPos = position + aBurstVel * (1.2 + uMorphOpen * 2.15) + vec3(
+      sin(t + aSeed * 9.0) * 0.68,
+      cos(t * 0.9 + aSeed * 7.0) * 0.56,
+      sin(t * 1.1 - aSeed * 11.0) * 0.68
+    ) * uMorphOpen;
 
-    // Gentle hand swirl when particles are exploded freely
-    if (uHandActive > 0.01 && uBurstAmt > 0.1 && uTreeAmt < 0.85) {
-      vec3 toH = uHand - burstPos;
-      float d = length(toH) + 0.001;
-      vec3 tangent = normalize(vec3(-toH.y, toH.x, toH.z * 0.3) + vec3(0.001));
-      burstPos += tangent * exp(-d * 0.5) * 1.15 * uHandActive * (1.0 - uTreeAmt);
-    }
-
-    // 2. Grand 3D Spiral Christmas Tree formation (rotates smoothly)
+    // 2. Grand 3D Spiral Christmas Tree formation
     float cs = cos(uTreeSpin);
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
@@ -44,19 +37,32 @@ const SHOW_VERTEX = /* glsl */ `
       aTreePos.x * sn + aTreePos.z * cs
     );
 
-    float treeEase = uTreeAmt * uTreeAmt * (3.0 - 2.0 * uTreeAmt);
-    vec3 pos = mix(burstPos, treePos, treeEase);
+    // Continuous analog morph: 0.0 = solid 3D Christmas Tree, 1.0 = exploded cosmos (can stop at any %!)
+    float openEase = uMorphOpen * uMorphOpen * (3.0 - 2.0 * uMorphOpen);
+    vec3 pos = mix(treePos, burstPos, openEase);
+
+    // 5-Fingertip Continuous Force Field (push + swirl + velocity wind!)
+    if (uShowAlpha > 0.05) {
+      for (int i = 0; i < 5; i++) {
+        if (uFingerPow[i] > 0.05) {
+          vec3 toF = uFingers[i] - pos;
+          float d = length(toF) + 0.001;
+          float reach = exp(-d * 0.85) * uFingerPow[i];
+          vec3 tangent = normalize(vec3(-toF.y, toF.x, toF.z * 0.35) + vec3(0.001));
+          pos += tangent * (reach * 0.52) + vec3(uHandVel.x, uHandVel.y, 0.0) * (reach * 3.8);
+        }
+      }
+    }
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
 
     float twinkle = 0.78 + 0.22 * sin(uTime * 4.0 + aSeed * 31.0);
-    float sz = mix(15.0, 21.0, max(uBurstAmt, treeEase));
+    float sz = mix(17.0, 21.0, openEase);
     gl_PointSize = clamp((sz * twinkle * uPixelRatio) / max(-mvPos.z, 1.2), 2.0, 24.0);
 
-    // HDR luminance > 1.25 so Selective UnrealBloomPass glows richly!
     vColor = aColor * (1.32 * twinkle);
-    vAlpha = clamp(max(uBurstAmt, treeEase), 0.0, 1.0);
+    vAlpha = clamp(uShowAlpha, 0.0, 1.0);
   }
 `;
 
@@ -148,9 +154,11 @@ export class MagicShow {
   private hearts: FlyingHeart[] = [];
 
   private stage: ShowStage = 'book';
-  private burstAmt = 0;
-  private treeAmt = 0;
+  private showAlpha = 0;
+  private morphOpen = 1;
   private treeSpin = 0;
+  private readonly fingerVecs: THREE.Vector3[] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  private readonly fingerPows: number[] = [0, 0, 0, 0, 0];
   private smokeLife = 1;
   private shockLife = 1;
   private shakeEnergy = 0;
@@ -302,12 +310,13 @@ export class MagicShow {
       fragmentShader: SHOW_FRAGMENT,
       uniforms: {
         uTime: { value: this.elapsed },
-        uBurstAmt: { value: this.burstAmt },
-        uTreeAmt: { value: this.treeAmt },
+        uShowAlpha: { value: this.showAlpha },
+        uMorphOpen: { value: this.morphOpen },
         uTreeSpin: { value: this.treeSpin },
         uPixelRatio: { value: this.pixelRatio },
-        uHand: { value: new THREE.Vector3(0, 0, 0.8) },
-        uHandActive: { value: 0 },
+        uFingers: { value: this.fingerVecs },
+        uFingerPow: { value: this.fingerPows },
+        uHandVel: { value: new THREE.Vector2(0, 0) },
       },
       transparent: true,
       depthWrite: false,
@@ -382,24 +391,45 @@ export class MagicShow {
     }
   }
 
-  update(dt: number, handWorld: THREE.Vector3, handActive: boolean): void {
+  update(
+    dt: number,
+    fingerPositions: THREE.Vector3[],
+    fingerPowers: number[],
+    handVelX: number,
+    handVelY: number,
+    handActive: boolean,
+    analogOpenness: number,
+  ): void {
     this.elapsed += dt;
     this.shakeEnergy *= 0.86;
 
-    const targetBurst = this.stage === 'exploded' ? 1 : 0;
-    const targetTree = this.stage === 'tree' ? 1 : 0;
-    this.burstAmt = lerp(this.burstAmt, targetBurst, clamp(dt * 3.2, 0, 1));
-    this.treeAmt = lerp(this.treeAmt, targetTree, clamp(dt * 2.8, 0, 1));
-    this.treeSpin += dt * (this.stage === 'tree' ? 0.52 : 0.15);
+    const targetShow = this.stage === 'book' ? 0 : 1;
+    this.showAlpha = lerp(this.showAlpha, targetShow, clamp(dt * 3.6, 0, 1));
+
+    // When hand is active in show mode, hand openness [0..1] continuously sculpts Tree <-> Exploded!
+    const targetOpen =
+      this.stage === 'book'
+        ? 1
+        : handActive
+          ? clamp(analogOpenness, 0, 1)
+          : this.stage === 'tree'
+            ? 0
+            : 1;
+    this.morphOpen = lerp(this.morphOpen, targetOpen, clamp(dt * 5.2, 0, 1));
+    this.treeSpin += dt * (0.2 + (1 - this.morphOpen) * 0.42);
+
+    for (let i = 0; i < 5; i++) {
+      if (fingerPositions[i]) this.fingerVecs[i].copy(fingerPositions[i]);
+      this.fingerPows[i] = fingerPowers[i] ?? 0;
+    }
 
     if (this.partMat) {
       const u = this.partMat.uniforms;
       u.uTime.value = this.elapsed;
-      u.uBurstAmt.value = this.burstAmt;
-      u.uTreeAmt.value = this.treeAmt;
+      u.uShowAlpha.value = this.showAlpha;
+      u.uMorphOpen.value = this.morphOpen;
       u.uTreeSpin.value = this.treeSpin;
-      u.uHand.value.lerp(handWorld, clamp(dt * 10, 0, 1));
-      u.uHandActive.value = lerp(u.uHandActive.value as number, handActive ? 1 : 0, clamp(dt * 8, 0, 1));
+      u.uHandVel.value.set(handVelX, handVelY);
     }
 
     // Volumetric smoke update
@@ -419,11 +449,12 @@ export class MagicShow {
       this.shockRing.visible = false;
     }
 
-    // Grand Christmas Tree star crown
-    this.crownStar.visible = this.treeAmt > 0.25;
+    // Grand Christmas Tree star crown scales proportionally as particles form the Tree!
+    const treeForm = this.showAlpha * (1 - this.morphOpen);
+    this.crownStar.visible = treeForm > 0.25;
     this.crownStar.rotation.z = this.elapsed * 0.7;
-    this.crownStar.scale.setScalar(clamp((this.treeAmt - 0.25) / 0.75, 0, 1));
-    this.crownMat.opacity = clamp((this.treeAmt - 0.25) / 0.75, 0, 1);
+    this.crownStar.scale.setScalar(clamp((treeForm - 0.25) / 0.75, 0, 1));
+    this.crownMat.opacity = clamp((treeForm - 0.25) / 0.75, 0, 1);
 
     // Update flying glowing 3D hearts
     for (let i = this.hearts.length - 1; i >= 0; i--) {

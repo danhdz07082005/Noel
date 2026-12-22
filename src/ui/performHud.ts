@@ -22,7 +22,7 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '🕯️ 5 ngón = 5 nến · Vuốt lật trang · ✊→🖐️ Nổ bùm sách · ✊ Hợp Cây Thông · 🫰 Búng tay bắn tim · Esc thoát'
+      ? '🕯️ 5 ngón = 5 nến · Vuốt lật trang · ✊→🖐️ Nổ bùm · Xòe/khép nắn Cây Thông · ✨ Búng tay bắn tim · Esc thoát'
       : 'Rê chuột soi nến · Space: Nổ bùm sách → Cây Thông → Sách · F: Búng tay bắn tim · ← → lật trang · 1/2/3 đổi kiểu · Esc thoát';
   };
 

@@ -21,9 +21,12 @@ export class GestureFsm {
 
   private anchorX: number | null = null;
   private lastSwipeMs = 0;
+  private prevNdcX: number | null = null;
+  private prevNdcY: number | null = null;
 
   private readonly palmFilterX = new OneEuroFilter(1.4, 0.16);
   private readonly palmFilterY = new OneEuroFilter(1.4, 0.16);
+  private readonly openFilter = new OneEuroFilter(1.8, 0.25);
   private readonly tipFilters = Array.from({ length: 5 }, () => ({
     x: new OneEuroFilter(1.6, 0.22),
     y: new OneEuroFilter(1.6, 0.22),
@@ -37,8 +40,11 @@ export class GestureFsm {
     this.fistGatheredSent = false;
     this.snapClosedAtMs = 0;
     this.anchorX = null;
+    this.prevNdcX = null;
+    this.prevNdcY = null;
     this.palmFilterX.reset();
     this.palmFilterY.reset();
+    this.openFilter.reset();
     for (const f of this.tipFilters) {
       f.x.reset();
       f.y.reset();
@@ -48,6 +54,8 @@ export class GestureFsm {
   update(frame: HandFrame | null, nowMs: number): BookHandControl {
     if (!frame) {
       this.anchorX = null;
+      this.prevNdcX = null;
+      this.prevNdcY = null;
       this.stablePose = 'none';
       this.fistArmedExplode = false;
       this.fistGatheredSent = false;
@@ -56,7 +64,12 @@ export class GestureFsm {
         pose: 'none',
         palmNdcX: 0,
         palmNdcY: 0,
+        openness: 1,
+        velX: 0,
+        velY: 0,
+        speed: 0,
         candles: Array.from({ length: 5 }, () => ({ x: 0, y: 0, lit: false })),
+        landmarksNdc: [],
         flipDir: 0,
         zoomClose: false,
         candlesOut: false,
@@ -80,6 +93,13 @@ export class GestureFsm {
     const py = this.palmFilterY.filter(frame.palmY, nowMs);
     const palmNdcX = (0.5 - px) * 2;
     const palmNdcY = (0.5 - py) * 2;
+    const openness = Math.max(0, Math.min(1, this.openFilter.filter(frame.openness, nowMs)));
+
+    const velX = this.prevNdcX !== null ? palmNdcX - this.prevNdcX : 0;
+    const velY = this.prevNdcY !== null ? palmNdcY - this.prevNdcY : 0;
+    const speed = Math.hypot(velX, velY);
+    this.prevNdcX = palmNdcX;
+    this.prevNdcY = palmNdcY;
 
     const candles = frame.fingertips.map((tip, i) => {
       const fx = this.tipFilters[i].x.filter(tip.x, nowMs);
@@ -91,7 +111,13 @@ export class GestureFsm {
       };
     });
 
-    // 1. Fist hold -> gather Christmas Tree; Fist -> Open burst -> EXPLODE BOOK!
+    const landmarksNdc = frame.landmarks.map((lm) => ({
+      x: (0.5 - lm.x) * 2,
+      y: (0.5 - lm.y) * 2,
+      z: lm.z,
+    }));
+
+    // 1. Fist hold -> gather/return; Fist -> Open -> EXPLODE!
     let triggerExplode = false;
     let triggerGatherTree = false;
     if (this.stablePose === 'fist') {
@@ -113,7 +139,7 @@ export class GestureFsm {
       this.fistGatheredSent = false;
     }
 
-    // 2. Finger Snap (rapid thumb-middle/index close < 0.34 then flick open > 0.56 within 340ms) -> HEARTS!
+    // 2. Finger Snap -> Flying Hearts
     let triggerSnapHearts = false;
     if (frame.snapDist < 0.34 && this.stablePose !== 'fist') {
       this.snapClosedAtMs = nowMs;
@@ -128,7 +154,7 @@ export class GestureFsm {
       this.snapClosedAtMs = 0;
     }
 
-    // 3. Horizontal open-hand swipe -> flip book page / rotate tree
+    // 3. Horizontal open-hand swipe -> flip book / spin tree
     let flipDir: -1 | 0 | 1 = 0;
     if (this.stablePose === 'open' && !triggerExplode) {
       if (this.anchorX === null) {
@@ -148,19 +174,25 @@ export class GestureFsm {
     }
 
     const litCount = candles.filter((c) => c.lit).length;
+    const pct = Math.round(openness * 100);
     let label = '';
-    if (triggerSnapHearts) label = '🫰 Búng tay · Tim ánh sáng!';
+    if (triggerSnapHearts) label = '✨ Búng tay · Tim ánh sáng!';
     else if (triggerExplode) label = '💥 Nổ bùm cuốn sách!';
-    else if (this.stablePose === 'fist') label = '✊ Nắm tay · Tụ Cây Thông / Thả ra Nổ bùm';
-    else if (this.stablePose === 'pinch') label = '🤏 Cúi gần / Chụm búng tim';
-    else if (litCount > 0) label = `🕯️ ${litCount} ngọn nến · Vuốt lật trang · ✊→🖐️ Nổ bùm`;
+    else if (this.stablePose === 'fist') label = `✊ Nắm tay (${pct}%) · Tụ lực Cây Thông`;
+    else if (this.stablePose === 'pinch') label = '🤏 Cúi gần ngắm trang';
+    else if (litCount > 0) label = `🕯️ ${litCount} nến · Độ xòe ${pct}%`;
 
     return {
       active: true,
       pose: this.stablePose,
       palmNdcX,
       palmNdcY,
+      openness,
+      velX,
+      velY,
+      speed,
       candles,
+      landmarksNdc,
       flipDir,
       zoomClose: this.stablePose === 'pinch',
       candlesOut: this.stablePose === 'fist',

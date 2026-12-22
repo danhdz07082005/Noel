@@ -107,6 +107,10 @@ export function mountCreatePanel(
           <span>Âm thanh chuông gió</span>
           <input id="toggle-audio" type="checkbox" ${config.audioEnabled ? 'checked' : ''} />
         </label>
+        <label class="toggle-row">
+          <span>Gương Phép Thuật (nền webcam)</span>
+          <input id="toggle-mirror" type="checkbox" ${config.mirrorEnabled ? 'checked' : ''} />
+        </label>
       </div>
 
       <div class="section">
@@ -264,6 +268,11 @@ export function mountCreatePanel(
 
   container.querySelector('#toggle-audio')?.addEventListener('change', (e) => {
     config.audioEnabled = (e.target as HTMLInputElement).checked;
+    emit();
+  });
+
+  container.querySelector('#toggle-mirror')?.addEventListener('change', (e) => {
+    config.mirrorEnabled = (e.target as HTMLInputElement).checked;
     emit();
   });
 

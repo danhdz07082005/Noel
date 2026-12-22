@@ -29,6 +29,7 @@ export interface GiftConfig {
   strokeStrength: number;
   quality: QualityTier;
   audioEnabled: boolean;
+  mirrorEnabled: boolean;
 }
 
 export interface PaletteSpec {
@@ -62,6 +63,8 @@ export interface HandFrame {
   pose: BookPose;
   palmX: number;
   palmY: number;
+  /** Continuous hand openness in [0 = tight fist .. 1 = wide open palm] */
+  openness: number;
   snapDist: number;
   fingertips: FingertipState[];
   landmarks: Array<{ x: number; y: number; z: number }>;
@@ -74,8 +77,16 @@ export interface BookHandControl {
   /** Mirrored NDC [-1..1] for palm */
   palmNdcX: number;
   palmNdcY: number;
-  /** 5 fingertip candle points in NDC [-1..1] */
+  /** Continuous smoothed openness [0..1] for analog morphing */
+  openness: number;
+  /** Smoothed hand sweep velocity in NDC/frame */
+  velX: number;
+  velY: number;
+  speed: number;
+  /** 5 fingertip candle/force points in NDC [-1..1] */
   candles: Array<{ x: number; y: number; lit: boolean }>;
+  /** All 21 mirrored landmarks in NDC [-1..1] for 3D glowing hand skeleton */
+  landmarksNdc: Array<{ x: number; y: number; z: number }>;
   /** -1 = prev page, 0 = none, +1 = next page */
   flipDir: -1 | 0 | 1;
   zoomClose: boolean;

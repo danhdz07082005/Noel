@@ -49,7 +49,7 @@ const tracker = new HandTracker(videoEl, (status, detail) => {
   }
 });
 
-const scene = new BookScene(canvas, {
+const scene = new BookScene(canvas, videoEl, {
   onSpreadChange: (_spread, _total, label) => {
     pageTag.textContent = label;
   },
@@ -248,14 +248,17 @@ function tick(now: number): void {
 
       const ctrl = fsm.update(latestHandFrame, now);
       handActive = ctrl.active;
-      if (mode === 'perform') hud.setGesture(ctrl.label);
+      if (mode === 'perform') {
+        hud.setGesture(ctrl.label);
+        if (ctrl.speed > 0.045) audio.playVelocityShimmer(ctrl.speed, now);
+      }
       scene.applyHandControl(ctrl);
     }
   } catch {
     // Keep 3D render loop resilient
   }
 
-  scene.render(dt, handActive);
+  scene.render(dt, handActive, tracker.getStatus() === 'active');
   requestAnimationFrame(tick);
 }
 

@@ -245,5 +245,6 @@ export function createDefaultGiftConfig(): GiftConfig {
     strokeStrength: 1.0,
     quality: 'medium',
     audioEnabled: true,
+    mirrorEnabled: true,
   };
 }

@@ -6,6 +6,7 @@ export class AudioEngine {
   private enabled = true;
   private noteIndex = 0;
   private revealTimer: number | null = null;
+  private lastVelocitySoundMs = 0;
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -51,6 +52,17 @@ export class AudioEngine {
   playSparkle(): void {
     const freq = PENTATONIC[Math.floor(Math.random() * PENTATONIC.length)];
     this.playTone(freq, 0.7, 0.035, 'sine');
+  }
+
+  /** Velocity-reactive crystalline chime when sweeping hand through stardust. */
+  playVelocityShimmer(speed: number, nowMs: number): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    if (speed < 0.045 || nowMs - this.lastVelocitySoundMs < 190) return;
+    this.lastVelocitySoundMs = nowMs;
+
+    const norm = Math.min(1, (speed - 0.045) / 0.18);
+    const idx = Math.min(PENTATONIC.length - 1, Math.floor(norm * (PENTATONIC.length - 1)));
+    this.playTone(PENTATONIC[idx], 0.55 + norm * 0.45, 0.018 + norm * 0.038, 'sine');
   }
 
   playPageFlip(): void {
