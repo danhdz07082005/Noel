@@ -69,15 +69,19 @@ const scene = new BookScene(canvas, {
     if (kind === 'explode') {
       audio.playExplodeBurst();
       audio.stopRevealLoop();
-      showToast('💥 Cuốn sách nổ bùm! Giữ nắm tay (hoặc Space) để hợp thành Cây Thông 3D', 3000);
-    } else if (kind === 'tree') {
+      hud.setFinaleMessageVisible(false);
+    } else if (kind === 'photo') {
       audio.playSnapChime();
-      audio.startRevealLoop();
-      hud.setFinaleMessageVisible(true);
-      showToast('🎄 Đã hợp thành Cây Thông Giáng Sinh! Búng tay (hoặc bấm F) bắn tim', 3000);
-    } else if (kind === 'hearts') {
+      hud.setFinaleMessageVisible(false);
+    } else if (kind === 'heart') {
       audio.playSnapChime();
       audio.playSparkle();
+      audio.startRevealLoop();
+      hud.setFinaleMessageVisible(true);
+    } else if (kind === 'tree') {
+      audio.playSparkle();
+      audio.stopRevealLoop();
+      hud.setFinaleMessageVisible(false);
     } else {
       audio.stopRevealLoop();
       hud.setFinaleMessageVisible(false);
@@ -97,6 +101,7 @@ const createPanel = mountCreatePanel(createEl, config, {
     void scene.applyConfig(config, focusIndex);
   },
   onSelectPhoto: (index) => {
+    scene.setShowStage('book', true);
     scene.goToSpread(index + 1, true);
   },
   onStartPerform: () => {
@@ -137,6 +142,7 @@ const openOverlay = mountOpenOverlay(openLayer, isGiftOnly, {
   onCustomize: () => {
     void audio.unlock();
     setMode('create');
+    scene.setShowStage('book', true);
     scene.goToSpread(1, false);
   },
 });
@@ -155,6 +161,7 @@ function setMode(next: AppMode): void {
     hud.exit();
     audio.stopRevealLoop();
     pageTag.classList.remove('hidden');
+    scene.setShowStage('book', true);
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
     }
@@ -182,15 +189,15 @@ function enterPerform(): void {
   }
   fsm.reset();
   setMode('perform');
-  // Start Perform on the mysterious closed velvet book (Act I)
-  scene.goToSpread(0, false);
+  // Start Perform straight on the lush 5-tier 3D ASCII Christmas Tree + 6 Gift Boxes!
+  scene.setShowStage('tree', true);
 
   if (tracker.getStatus() === 'off') {
     void tracker.start().then((ok) => {
       if (ok && mode === 'perform') {
         hud.updateCameraHint(true);
         hud.setPipVisible(config.mirrorEnabled);
-        showToast('🕯️ Đã bật nến 5 đầu ngón tay — bấm C để ẩn/hiện ô camera góc!', 2800);
+        showToast('✨ Đã bật camera cử chỉ tay — bấm C để ẩn/hiện ô góc!', 2800);
       }
     });
   }
@@ -210,19 +217,23 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'h' || e.key === 'H') {
     if (mode === 'perform') hud.toggleHint();
   } else if (e.key === 'ArrowLeft') {
-    scene.stepSpread(-1);
+    if (scene.getShowStage() === 'book') scene.stepSpread(-1);
+    else scene.nudgeOrbit(-0.55);
   } else if (e.key === 'ArrowRight') {
-    scene.stepSpread(1);
+    if (scene.getShowStage() === 'book') scene.stepSpread(1);
+    else scene.nudgeOrbit(0.55);
   } else if (e.key === ' ') {
     e.preventDefault();
     scene.cycleMagicStage();
+  } else if (e.key === 'p' || e.key === 'P') {
+    scene.togglePhotoStage();
   } else if (e.key === 'b' || e.key === 'B') {
-    scene.returnToBook();
+    scene.toggleBookMode();
   } else if (e.key === 'c' || e.key === 'C') {
     config.mirrorEnabled = !config.mirrorEnabled;
     hud.setPipVisible(config.mirrorEnabled && tracker.getStatus() === 'active');
   } else if (e.key === 'f' || e.key === 'F') {
-    scene.triggerSnapHearts();
+    scene.toggleHeartStage();
   } else if (e.key === '1') {
     switchStyle('sketch');
   } else if (e.key === '2') {

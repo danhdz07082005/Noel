@@ -51,7 +51,7 @@ export interface BookSceneCallbacks {
   onSpreadChange?: (spread: number, totalSpreads: number, label: string) => void;
   onFlipSound?: () => void;
   onFinaleChange?: (active: boolean) => void;
-  onMagicEffect?: (kind: 'explode' | 'tree' | 'book' | 'hearts') => void;
+  onMagicEffect?: (kind: ShowStage) => void;
 }
 
 function extractDominantColor(img: HTMLImageElement): THREE.Color {
@@ -132,6 +132,7 @@ export class BookScene {
   private handTiltX = 0;
   private handTiltY = 0;
   private handOpenness = 1;
+  private handPalmNdcX = 0;
   private handVelX = 0;
   private handVelY = 0;
   private handLandmarksNdc: Array<{ x: number; y: number; z: number }> = [];
@@ -315,6 +316,12 @@ export class BookScene {
       if (!this.pointerDown) return;
       this.pointerDown = false;
       const dx = e.clientX - this.pointerStartX;
+      if (this.magic.getStage() !== 'book') {
+        if (Math.abs(dx) > 36) {
+          this.magic.nudgeOrbit(dx * 0.008);
+        }
+        return;
+      }
       if (Math.abs(dx) > 42) {
         // Swipe left -> next page, swipe right -> previous page
         this.stepSpread(dx < 0 ? 1 : -1);
@@ -459,7 +466,12 @@ export class BookScene {
           p.primary,
           this.photoAssets.map((a) => a.tint),
         );
+        this.magic.rebuildParticles(Math.round(spec.treeParticles * 1.45), dpr, p.primary);
       }
+      this.magic.setOrbitPhotos(
+        this.photoAssets.map((a) => a.tex),
+        p.primary,
+      );
       if (focusPhotoIndex !== undefined) this.goToSpread(focusPhotoIndex + 1, false);
       return;
     }
@@ -498,11 +510,10 @@ export class BookScene {
       p.primary,
       this.photoAssets.map((a) => a.tint),
     );
-    this.magic.rebuildParticles(
-      Math.round(spec.treeParticles * 1.45),
-      dpr,
+    this.magic.rebuildParticles(Math.round(spec.treeParticles * 1.45), dpr, p.primary);
+    this.magic.setOrbitPhotos(
+      this.photoAssets.map((a) => a.tex),
       p.primary,
-      this.photoAssets.map((a) => a.tint),
     );
 
     if (focusPhotoIndex !== undefined) {
@@ -559,38 +570,53 @@ export class BookScene {
     return this.magic.getStage();
   }
 
-  /** Cycles freely: Book -> Explode Boom -> Grand Christmas Tree -> Book */
+  private getStageLabel(stage: ShowStage): string {
+    if (stage === 'tree') return '🎄 Cây Thông Giáng Sinh · 🖐️ Xòe tay bung biển sao & ảnh';
+    if (stage === 'explode') return '✨ Biển Sao & Ký Ức · Đưa tay xoay vòng · 🤏 Chụm phóng to';
+    if (stage === 'photo') return '🖼️ Ký Ức Cận Cảnh · 🖐️ Xòe tay xem tiếp · ✊ Về Cây Thông';
+    if (stage === 'heart') return '❤️ Trái Tim Giáng Sinh 3D · ✊ Nắm tay về Cây Thông';
+    return this.spreadIndex === 0
+      ? '📖 Bìa sách · Chạm hoặc vuốt tay để mở'
+      : `📖 Trang ${this.spreadIndex} / ${this.pageSheets.length}`;
+  }
+
+  setShowStage(next: ShowStage, silent = false): ShowStage {
+    const prev = this.magic.getStage();
+    this.magic.setStage(next);
+    if (!silent && next !== prev) {
+      this.callbacks.onMagicEffect?.(next);
+    }
+    if (next === 'book') {
+      this.goToSpread(Math.max(1, this.spreadIndex), false);
+    } else {
+      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), this.getStageLabel(next));
+    }
+    return next;
+  }
+
+  /** Cycles seamlessly: Tree -> Explode + 5 Photos -> Photo Zoom -> Giant 3D Heart -> Tree */
   cycleMagicStage(): ShowStage {
     const cur = this.magic.getStage();
-    if (cur === 'book') {
-      this.magic.triggerExplosion();
-      this.callbacks.onMagicEffect?.('explode');
-      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '💥 Nổ bùm · Vẫy tay múa hạt · Nắm tay hợp Cây Thông');
-    } else if (cur === 'exploded') {
-      this.magic.triggerChristmasTree();
-      this.callbacks.onMagicEffect?.('tree');
-      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '🎄 Cây Thông Giáng Sinh 3D · ✨ Búng tay bắn tim');
-    } else {
-      this.magic.returnToBook();
-      this.callbacks.onMagicEffect?.('book');
-      this.goToSpread(Math.max(1, this.spreadIndex), false);
-    }
-    return this.magic.getStage();
+    const order: ShowStage[] = ['tree', 'explode', 'photo', 'heart'];
+    const idx = order.indexOf(cur);
+    const next = idx === -1 ? 'tree' : order[(idx + 1) % order.length];
+    return this.setShowStage(next);
   }
 
-  triggerSnapHearts(ndcX?: number, ndcY?: number): void {
-    const pt =
-      ndcX !== undefined && ndcY !== undefined
-        ? this.ndcToBookPlane(ndcX, ndcY)
-        : this.pointerActive
-          ? this.ndcToBookPlane(this.pointerNdc.x, this.pointerNdc.y)
-          : new THREE.Vector3(0, 0.2, 0.9);
-    this.magic.spawnHearts(pt);
-    this.callbacks.onMagicEffect?.('hearts');
+  toggleHeartStage(): ShowStage {
+    return this.setShowStage(this.magic.getStage() === 'heart' ? 'tree' : 'heart');
   }
 
-  toggleFinale(): void {
-    this.cycleMagicStage();
+  togglePhotoStage(): ShowStage {
+    return this.setShowStage(this.magic.getStage() === 'photo' ? 'explode' : 'photo');
+  }
+
+  toggleBookMode(): ShowStage {
+    return this.setShowStage(this.magic.getStage() === 'book' ? 'tree' : 'book');
+  }
+
+  nudgeOrbit(delta: number): void {
+    this.magic.nudgeOrbit(delta);
   }
 
   applyHandControl(ctrl: BookHandControl): void {
@@ -599,6 +625,7 @@ export class BookScene {
       this.handCandlesOut = false;
       this.handTiltX = 0;
       this.handTiltY = 0;
+      this.handPalmNdcX = 0;
       this.handVelX = 0;
       this.handVelY = 0;
       this.handLandmarksNdc = [];
@@ -610,6 +637,7 @@ export class BookScene {
     this.handTiltX = ctrl.palmNdcX * 0.16;
     this.handTiltY = ctrl.palmNdcY * 0.1;
     this.handOpenness = ctrl.openness;
+    this.handPalmNdcX = ctrl.palmNdcX;
     this.handVelX = ctrl.velX;
     this.handVelY = ctrl.velY;
     this.handLandmarksNdc = ctrl.landmarksNdc;
@@ -622,32 +650,33 @@ export class BookScene {
       this.candlePowers[i] = lerp(this.candlePowers[i], c.lit ? 1.0 : 0.0, 0.25);
     }
 
-    // Freeform Finger Snap -> Flying Glowing 3D Hearts at ANY stage!
-    if (ctrl.triggerSnapHearts) {
-      this.triggerSnapHearts(ctrl.palmNdcX, ctrl.palmNdcY);
-    }
+    const stage = this.magic.getStage();
 
-    // Effortless return to Book: Pinch while in Tree/Exploded stage -> cleanly returns to Book!
-    if (ctrl.zoomClose && this.magic.getStage() !== 'book') {
-      this.returnToBook();
+    // Direct 4-state hand magic (Tree / Explode + 5 Photos / Photo Zoom / Giant 3D Heart)
+    if (stage !== 'book') {
+      if (ctrl.pose === 'heart' || ctrl.triggerSnapHearts) {
+        if (stage !== 'heart') this.setShowStage('heart');
+      } else if (ctrl.pose === 'fist') {
+        if (stage !== 'tree') this.setShowStage('tree');
+      } else if (ctrl.pose === 'pinch') {
+        if (stage === 'explode' || stage === 'photo') {
+          if (stage !== 'photo') this.setShowStage('photo');
+        }
+      } else if (ctrl.pose === 'open') {
+        if (stage !== 'explode') this.setShowStage('explode');
+      }
       return;
     }
 
-    // Freeform Fist -> Open while on Book -> EXPLODE BOOK!
-    if (ctrl.triggerExplode && this.magic.getStage() === 'book') {
-      this.magic.triggerExplosion();
-      this.callbacks.onMagicEffect?.('explode');
-      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '💥 Nổ bùm · Xòe/khép tay nắn Cây Thông · 🤏 Chụm ngón về Sách');
+    // Book mode interactions
+    if (ctrl.triggerExplode || ctrl.pose === 'heart') {
+      this.setShowStage(ctrl.pose === 'heart' ? 'heart' : 'explode');
       return;
     }
 
     if (ctrl.flipDir !== 0) {
-      if (this.magic.getStage() !== 'book') {
-        this.magic.nudgeTreeSpin(ctrl.flipDir * 0.9);
-      } else {
-        this.stepSpread(ctrl.flipDir);
-      }
-    } else if (this.magic.getStage() === 'book' && this.spreadIndex === 0 && ctrl.pose === 'open' && ctrl.candles.some((c) => c.lit)) {
+      this.stepSpread(ctrl.flipDir);
+    } else if (this.spreadIndex === 0 && ctrl.pose === 'open' && ctrl.candles.some((c) => c.lit)) {
       this.frontCoverSheet.mat.uniforms.uAwake.value = lerp(
         this.frontCoverSheet.mat.uniforms.uAwake.value as number,
         1.0,
@@ -657,10 +686,7 @@ export class BookScene {
   }
 
   returnToBook(): void {
-    if (this.magic.getStage() === 'book') return;
-    this.magic.returnToBook();
-    this.callbacks.onMagicEffect?.('book');
-    this.goToSpread(Math.max(1, this.spreadIndex), false);
+    this.setShowStage('book');
   }
 
   render(dt: number, hasActiveHand: boolean): void {
@@ -753,12 +779,13 @@ export class BookScene {
     this.finale.update(dt, openAmt, this.isFinale() && this.magic.getStage() === 'book');
     this.magic.update(
       dt,
+      this.camera,
       this.candlePositions,
       this.candlePowers,
+      this.handPalmNdcX,
       this.handVelX,
       this.handVelY,
       hasActiveHand,
-      this.handOpenness,
     );
     this.handVisual.update(
       dt,

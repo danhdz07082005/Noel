@@ -138,10 +138,10 @@ export class HandTracker {
       this.landmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: MODEL_CDN },
         runningMode: 'VIDEO',
-        numHands: 1,
-        minHandDetectionConfidence: 0.62,
-        minHandPresenceConfidence: 0.62,
-        minTrackingConfidence: 0.58,
+        numHands: 2,
+        minHandDetectionConfidence: 0.6,
+        minHandPresenceConfidence: 0.6,
+        minTrackingConfidence: 0.55,
       });
       this.lastVideoTs = 0;
       this.setStatus('active', 'Camera sẵn sàng · 5 đầu ngón tay = 5 ngọn nến');
@@ -176,7 +176,18 @@ export class HandTracker {
       const result = this.landmarker.detectForVideo(this.videoEl, ts);
       if (!result.landmarks || result.landmarks.length === 0) return null;
       const lm = result.landmarks[0];
-      const { pose, fingertips, snapDist, openness } = analyzeHand(lm);
+      let { pose, fingertips, snapDist, openness } = analyzeHand(lm);
+
+      // Detect 2-hand Heart gesture (index tips close & thumb tips close!)
+      if (result.landmarks.length >= 2) {
+        const lm2 = result.landmarks[1];
+        const dIndex = dist2d(lm[8], lm2[8]);
+        const dThumb = dist2d(lm[4], lm2[4]);
+        if (dIndex < 0.16 && dThumb < 0.16) {
+          pose = 'heart';
+        }
+      }
+
       return {
         pose,
         palmX: lm[9].x,

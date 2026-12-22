@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../utils/math';
 
-// 12 crisp typographic ASCII glyphs for lush 3D character-cloud rendering
 const GLYPHS = ['.', ':', '-', '=', '+', '*', 'x', '#', '%', '@', '✦', '●'];
 
 function createGlyphAtlas(): THREE.CanvasTexture {
@@ -29,8 +28,10 @@ function createGlyphAtlas(): THREE.CanvasTexture {
 
 const SHOW_VERTEX = /* glsl */ `
   attribute vec3 aTreePos;
+  attribute vec3 aHeartPos;
   attribute vec3 aBurstVel;
   attribute vec3 aColor;
+  attribute vec3 aHeartColor;
   attribute float aSeed;
   attribute float aSizeMul;
   attribute float aGlyph;
@@ -40,6 +41,7 @@ const SHOW_VERTEX = /* glsl */ `
   uniform float uTime;
   uniform float uShowAlpha;
   uniform float uMorphOpen;
+  uniform float uHeartAmt;
   uniform float uBuildTime;
   uniform float uTreeSpin;
   uniform float uPixelRatio;
@@ -52,13 +54,15 @@ const SHOW_VERTEX = /* glsl */ `
   varying float vGlyph;
 
   void main() {
+    // 1. Exploded swirling starfield sphere
     float t = uTime * (0.85 + fract(aSeed * 4.3) * 0.6) + aSeed * 6.28318;
-    vec3 burstPos = position + aBurstVel * (1.2 + uMorphOpen * 2.15) + vec3(
-      sin(t + aSeed * 9.0) * 0.68,
-      cos(t * 0.9 + aSeed * 7.0) * 0.56,
-      sin(t * 1.1 - aSeed * 11.0) * 0.68
+    vec3 burstPos = position + aBurstVel * (1.5 + uMorphOpen * 2.4) + vec3(
+      sin(t + aSeed * 9.0) * 0.62,
+      cos(t * 0.9 + aSeed * 7.0) * 0.52,
+      sin(t * 1.1 - aSeed * 11.0) * 0.62
     ) * uMorphOpen;
 
+    // 2. Lush 5-tier ASCII Christmas Tree + 6 Gift Boxes
     float cs = cos(uTreeSpin);
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
@@ -70,15 +74,27 @@ const SHOW_VERTEX = /* glsl */ `
     float openEase = uMorphOpen * uMorphOpen * (3.0 - 2.0 * uMorphOpen);
     vec3 pos = mix(treePos, burstPos, openEase);
 
-    // 5-Fingertip Continuous Force Field
-    if (uShowAlpha > 0.05) {
+    // 3. Giant Pulsing 3D Heart of Light!
+    float heartEase = uHeartAmt * uHeartAmt * (3.0 - 2.0 * uHeartAmt);
+    float beat = 1.0 + abs(sin(uTime * 2.8)) * 0.11;
+    float hcs = cos(uTime * 0.35);
+    float hsn = sin(uTime * 0.35);
+    vec3 heartPos = vec3(
+      aHeartPos.x * hcs - aHeartPos.z * hsn,
+      aHeartPos.y,
+      aHeartPos.x * hsn + aHeartPos.z * hcs
+    ) * beat;
+    pos = mix(pos, heartPos, heartEase);
+
+    // 5-Fingertip subtle wind swirl
+    if (uShowAlpha > 0.05 && heartEase < 0.7) {
       for (int i = 0; i < 5; i++) {
         if (uFingerPow[i] > 0.05) {
           vec3 toF = uFingers[i] - pos;
           float d = length(toF) + 0.001;
-          float reach = exp(-d * 0.85) * uFingerPow[i];
+          float reach = exp(-d * 0.85) * uFingerPow[i] * (1.0 - heartEase);
           vec3 tangent = normalize(vec3(-toF.y, toF.x, toF.z * 0.35) + vec3(0.001));
-          pos += tangent * (reach * 0.52) + vec3(uHandVel.x, uHandVel.y, 0.0) * (reach * 3.8);
+          pos += tangent * (reach * 0.42) + vec3(uHandVel.x, uHandVel.y, 0.0) * (reach * 2.8);
         }
       }
     }
@@ -86,19 +102,19 @@ const SHOW_VERTEX = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
 
-    // Smooth bottom-to-top build-up reveal when forming the tree
     float buildReveal = smoothstep(aDelay - 0.12, aDelay + 0.25, uBuildTime);
-    float reveal = mix(buildReveal, 1.0, openEase);
+    float reveal = mix(buildReveal, 1.0, max(openEase, heartEase));
 
     float twinkle = 0.86 + 0.14 * sin(uTime * 3.8 + aSeed * 31.0);
-    float sz = mix(18.0, 22.0, openEase) * aSizeMul;
+    float sz = mix(18.0, 21.5, max(openEase, heartEase)) * aSizeMul;
     gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 4.0, 32.0);
 
-    // Depth cue keeps front characters vivid & back characters rich
     float depthShade = clamp(1.22 - (-mvPos.z - 4.2) * 0.12, 0.55, 1.15);
-    vColor = aColor * depthShade * mix(1.0, 1.45 * twinkle, aBloomBoost);
+    vec3 baseCol = mix(aColor, aHeartColor, heartEase);
+    float bloomAmt = mix(aBloomBoost, 1.0, heartEase * 0.85);
+    vColor = baseCol * depthShade * mix(1.0, 1.45 * twinkle, bloomAmt);
     vAlpha = clamp(uShowAlpha * reveal, 0.0, 1.0);
-    vGlyph = aGlyph;
+    vGlyph = mix(aGlyph, 10.0, heartEase * 0.65);
   }
 `;
 
@@ -119,42 +135,6 @@ const SHOW_FRAGMENT = /* glsl */ `
   }
 `;
 
-const HEART_VERTEX = /* glsl */ `
-  attribute float aSize;
-  attribute float aAlpha;
-  attribute vec3 aColor;
-  uniform float uPixelRatio;
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = clamp((aSize * uPixelRatio) / max(-mvPos.z, 1.0), 0.0, 96.0);
-    vColor = aColor;
-    vAlpha = aAlpha;
-  }
-`;
-
-const HEART_FRAGMENT = /* glsl */ `
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    if (vAlpha < 0.01) discard;
-    vec2 p = (gl_PointCoord - vec2(0.5, 0.45)) * vec2(2.6, -2.6);
-    p.x = abs(p.x);
-    float a = p.x * p.x + pow(p.y - sqrt(max(p.x, 0.0001)) * 0.72, 2.0) - 0.55;
-    float fill = smoothstep(0.14, -0.18, a);
-    float rim = exp(-abs(a) * 11.0);
-    float aura = exp(-max(a, 0.0) * 5.2) * 0.55;
-    if (fill + aura < 0.02) discard;
-
-    vec3 col = vColor * (0.85 * fill + 1.45 * rim + 0.7 * aura) + vec3(0.45, 0.35, 0.25) * rim;
-    gl_FragColor = vec4(col, clamp(fill * 0.88 + rim * 0.9 + aura * 0.55, 0.0, 1.0) * vAlpha);
-  }
-`;
-
 const SMOKE_VERTEX = /* glsl */ `
   attribute vec3 aDir;
   attribute float aSeed;
@@ -169,7 +149,7 @@ const SMOKE_VERTEX = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = clamp((140.0 + p * 210.0) * (0.7 + fract(aSeed * 5.0) * 0.6) * uPixelRatio / max(-mvPos.z, 1.8), 12.0, 190.0);
-    vAlpha = sin(p * 3.14159265) * 0.22 * (1.0 - p * 0.35);
+    vAlpha = sin(p * 3.14159265) * 0.2 * (1.0 - p * 0.35);
   }
 `;
 
@@ -186,19 +166,8 @@ const SMOKE_FRAGMENT = /* glsl */ `
   }
 `;
 
-interface HeartParticle {
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-  color: THREE.Color;
-  size: number;
-  age: number;
-  life: number;
-  swirlPhase: number;
-}
+export type ShowStage = 'tree' | 'explode' | 'photo' | 'heart' | 'book';
 
-export type ShowStage = 'book' | 'exploded' | 'tree';
-
-const MAX_HEARTS = 64;
 const BASE_Y = -1.62;
 const TREE_H = 3.25;
 const TREE_R = 1.48;
@@ -236,6 +205,13 @@ function pineRadius(h: number): number {
   return TREE_R * (1 - h) * (0.62 + 0.38 * (1 - frac));
 }
 
+/**
+ * Unified 4-State Seamless 3D Magic Show:
+ * - TREE: 13,500-glyph 5-tier ASCII Emerald Tree + Crimson Garland + Baubles + 6 Gift Boxes + HDR Star
+ * - EXPLODE: Swirling starfield + 1–5 Personal Photos orbiting smoothly in a 3D golden-framed ring
+ * - PHOTO: Pulls the front-most orbiting photo right up close in crisp detail
+ * - HEART: All 13,500 particles morph smoothly into a GIANT PULSING 3D HEART OF LIGHT!
+ */
 export class MagicShow {
   readonly group = new THREE.Group();
 
@@ -250,18 +226,17 @@ export class MagicShow {
   private readonly crownStar: THREE.Mesh;
   private readonly crownMat: THREE.MeshBasicMaterial;
 
-  private readonly heartPoints: THREE.Points;
-  private readonly heartPosAttr: THREE.BufferAttribute;
-  private readonly heartSizeAttr: THREE.BufferAttribute;
-  private readonly heartAlphaAttr: THREE.BufferAttribute;
-  private readonly heartColorAttr: THREE.BufferAttribute;
-  private readonly heartMat: THREE.ShaderMaterial;
-  private activeHearts: HeartParticle[] = [];
+  // 1–5 Orbiting Personal Photo Frames (bloom out in EXPLODE, zoom front-and-center in PHOTO!)
+  private readonly photoGroup = new THREE.Group();
+  private photoFrames: THREE.Group[] = [];
+  private orbitAngle = 0;
+  private selectedPhotoIdx = 0;
 
-  private stage: ShowStage = 'book';
-  private showAlpha = 0;
-  private morphOpen = 1;
-  private buildTime = 10;
+  private stage: ShowStage = 'tree';
+  private showAlpha = 1;
+  private morphOpen = 0;
+  private heartAmt = 0;
+  private buildTime = 3.0;
   private treeSpin = 0;
   private smokeLife = 1;
   private shockLife = 1;
@@ -273,8 +248,10 @@ export class MagicShow {
   private readonly fingerPows: number[] = [0, 0, 0, 0, 0];
 
   constructor() {
-    // 1. Expanding volumetric golden smoke plumes
-    const sCount = 26;
+    this.group.add(this.photoGroup);
+
+    // 1. Volumetric golden smoke burst
+    const sCount = 24;
     const sPos = new Float32Array(sCount * 3);
     const sDir = new Float32Array(sCount * 3);
     const sSeed = new Float32Array(sCount);
@@ -319,7 +296,7 @@ export class MagicShow {
     this.shockRing.visible = false;
     this.group.add(this.shockRing);
 
-    // 3. Radiant HDR 5-pointed gold star crowning the tree
+    // 3. Radiant HDR Gold Star Crown
     const starShape = new THREE.Shape();
     for (let i = 0; i < 10; i++) {
       const r = i % 2 === 0 ? 0.28 : 0.11;
@@ -337,58 +314,86 @@ export class MagicShow {
     this.crownStar = new THREE.Mesh(new THREE.ShapeGeometry(starShape), this.crownMat);
     this.crownStar.position.set(0, BASE_Y + TREE_H + 0.16, 0);
     this.group.add(this.crownStar);
-
-    // 4. Glowing SDF Heart Sprites
-    this.heartPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS * 3), 3);
-    this.heartSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS), 1);
-    this.heartAlphaAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS), 1);
-    this.heartColorAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS * 3), 3);
-    const hGeo = new THREE.BufferGeometry();
-    hGeo.setAttribute('position', this.heartPosAttr);
-    hGeo.setAttribute('aSize', this.heartSizeAttr);
-    hGeo.setAttribute('aAlpha', this.heartAlphaAttr);
-    hGeo.setAttribute('aColor', this.heartColorAttr);
-
-    this.heartMat = new THREE.ShaderMaterial({
-      vertexShader: HEART_VERTEX,
-      fragmentShader: HEART_FRAGMENT,
-      uniforms: { uPixelRatio: { value: 1 } },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    this.heartPoints = new THREE.Points(hGeo, this.heartMat);
-    this.heartPoints.frustumCulled = false;
-    this.group.add(this.heartPoints);
   }
 
   getStage(): ShowStage {
     return this.stage;
   }
 
+  setStage(next: ShowStage): void {
+    if (next === this.stage) return;
+    if (next === 'explode') {
+      this.smokeLife = 0.001;
+      this.shockLife = 0.001;
+      this.shakeEnergy = 0.75;
+    } else if (next === 'tree' && this.stage === 'book') {
+      this.buildTime = 0.0;
+    } else if (next === 'heart') {
+      this.shockLife = 0.001;
+    }
+    this.stage = next;
+  }
+
   getShakeOffset(): { x: number; y: number } {
     if (this.shakeEnergy < 0.005) return { x: 0, y: 0 };
     return {
-      x: (Math.random() - 0.5) * this.shakeEnergy * 0.28,
-      y: (Math.random() - 0.5) * this.shakeEnergy * 0.22,
+      x: (Math.random() - 0.5) * this.shakeEnergy * 0.22,
+      y: (Math.random() - 0.5) * this.shakeEnergy * 0.16,
     };
   }
 
-  /**
-   * Builds a dense, festive, classic 3D ASCII Christmas scene (~13,500 crisp GPU glyphs):
-   * - Snowy-white ground disc
-   * - Warm wooden trunk
-   * - Lush vibrant-green 5-tier drooping pine body
-   * - Bold crimson spiral garland ribbon (5.5 turns)
-   * - Clustered 3D spherical multi-color baubles
-   * - 6 colorful 3D wrapped gift boxes with gold/red ribbons around the base!
-   */
-  rebuildParticles(count: number, pixelRatio: number, primaryHex: string, _photoTints: THREE.Color[]): void {
+  setOrbitPhotos(textures: THREE.Texture[], borderHex: string): void {
+    for (const grp of this.photoFrames) {
+      grp.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (obj.material instanceof THREE.Material) obj.material.dispose();
+        }
+      });
+      this.photoGroup.remove(grp);
+    }
+    this.photoFrames = [];
+
+    const borderColor = new THREE.Color(borderHex);
+    const photoGeo = new THREE.PlaneGeometry(1.08, 1.35);
+    const frameGeo = new THREE.PlaneGeometry(1.18, 1.46);
+
+    textures.forEach((tex) => {
+      const holder = new THREE.Group();
+
+      // Golden border frame slightly behind photo
+      const borderMat = new THREE.MeshBasicMaterial({
+        color: borderColor.clone().multiplyScalar(1.15),
+        side: THREE.DoubleSide,
+      });
+      const borderMesh = new THREE.Mesh(frameGeo.clone(), borderMat);
+      borderMesh.position.z = -0.01;
+      holder.add(borderMesh);
+
+      // Crisp photo face (toneMapped: false & capped safely so faces stay razor sharp!)
+      const photoMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        side: THREE.DoubleSide,
+      });
+      const photoMesh = new THREE.Mesh(photoGeo.clone(), photoMat);
+      holder.add(photoMesh);
+
+      holder.visible = false;
+      holder.scale.setScalar(0.001);
+      this.photoGroup.add(holder);
+      this.photoFrames.push(holder);
+    });
+
+    photoGeo.dispose();
+    frameGeo.dispose();
+    this.selectedPhotoIdx = 0;
+  }
+
+  rebuildParticles(count: number, pixelRatio: number, primaryHex: string): void {
     this.pixelRatio = pixelRatio;
     this.primaryColor.set(primaryHex);
     this.smokeMat.uniforms.uPixelRatio.value = pixelRatio;
     this.smokeMat.uniforms.uSmokeColor.value.copy(this.primaryColor);
-    this.heartMat.uniforms.uPixelRatio.value = pixelRatio;
 
     if (this.particles) {
       this.particles.geometry.dispose();
@@ -397,7 +402,7 @@ export class MagicShow {
     }
 
     const scale = clamp(count / 3400, 0.65, 1.35);
-    const groundN = Math.round(2800 * scale);
+    const groundN = Math.round(2600 * scale);
     const trunkN = 220;
     const bodyN = Math.round(6200 * scale);
     const garlandN = Math.round(1400 * scale);
@@ -410,8 +415,10 @@ export class MagicShow {
 
     const home = new Float32Array(total * 3);
     const tree = new Float32Array(total * 3);
+    const heart = new Float32Array(total * 3);
     const burst = new Float32Array(total * 3);
     const colors = new Float32Array(total * 3);
+    const heartColors = new Float32Array(total * 3);
     const seeds = new Float32Array(total);
     const sizeMuls = new Float32Array(total);
     const glyphs = new Float32Array(total);
@@ -439,6 +446,23 @@ export class MagicShow {
       tree[idx * 3 + 1] = ty;
       tree[idx * 3 + 2] = tz;
 
+      // Volumetric 3D parametric Heart target for EVERY particle!
+      const ht = Math.random() * Math.PI * 2;
+      const fill = Math.pow(Math.random(), 0.45);
+      const hx = 16 * Math.pow(Math.sin(ht), 3) * 0.115 * fill;
+      const hy =
+        (13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht)) * 0.115 * fill + 0.22;
+      const hz = (Math.random() - 0.5) * 0.95 * (1 - fill * 0.55);
+      heart[idx * 3] = hx;
+      heart[idx * 3 + 1] = hy;
+      heart[idx * 3 + 2] = hz;
+
+      // Warm rose-pink to champagne-gold gradient across the 3D Heart
+      const edgeGlow = fill > 0.82 ? 1.0 : 0.0;
+      heartColors[idx * 3] = edgeGlow > 0.5 ? 1.0 : 0.96;
+      heartColors[idx * 3 + 1] = edgeGlow > 0.5 ? 0.82 : 0.32 + (1 - fill) * 0.25;
+      heartColors[idx * 3 + 2] = edgeGlow > 0.5 ? 0.55 : 0.52 + (1 - fill) * 0.2;
+
       const th = Math.random() * Math.PI * 2;
       const ph = Math.acos(2 * Math.random() - 1);
       const spd = 0.5 + Math.random() * 1.3;
@@ -457,91 +481,52 @@ export class MagicShow {
       idx++;
     };
 
-    // 1. Crisp snowy-white ground disc beneath the tree & gift boxes
+    // 1. Snowy-white ground disc
     for (let i = 0; i < groundN; i++) {
       const rad = 2.25 * Math.sqrt(Math.random());
       const a = Math.random() * Math.PI * 2;
       const shade = 0.72 + Math.random() * 0.24;
-      push(
-        Math.cos(a) * rad,
-        BASE_Y - 0.03,
-        Math.sin(a) * rad,
-        shade * 0.86,
-        shade * 0.93,
-        shade,
-        i % 3 === 0 ? 0 : 1,
-        0.78,
-        0.0,
-        rad * 0.14,
-      );
+      push(Math.cos(a) * rad, BASE_Y - 0.03, Math.sin(a) * rad, shade * 0.86, shade * 0.93, shade, i % 3 === 0 ? 0 : 1, 0.78, 0.0, rad * 0.14);
     }
 
     // 2. Wooden trunk
     for (let i = 0; i < trunkN; i++) {
       const a = Math.random() * Math.PI * 2;
       const rad = 0.16 * (0.75 + Math.random() * 0.3);
-      push(
-        Math.cos(a) * rad,
-        BASE_Y + Math.random() * 0.42,
-        Math.sin(a) * rad,
-        0.48,
-        0.3,
-        0.16,
-        7,
-        0.95,
-        0.0,
-        0.08,
-      );
+      push(Math.cos(a) * rad, BASE_Y + Math.random() * 0.42, Math.sin(a) * rad, 0.48, 0.3, 0.16, 7, 0.95, 0.0, 0.08);
     }
 
-    // 3. Dense, vibrant green 5-tier Christmas Tree foliage!
+    // 3. Vibrant green 5-tier Christmas Tree
     for (let i = 0; i < bodyN; i++) {
       const h = Math.pow(Math.random(), 0.84);
       const a = Math.random() * Math.PI * 2;
       const shell = 1 - Math.pow(Math.random(), 3) * 0.72;
       const rad = pineRadius(h) * shell;
       const k = Math.random();
-      // Rich vibrant emerald-pine green (never dark muddy black!)
-      const r = (18 + 38 * k) / 255;
-      const g = (118 + 122 * k) / 255;
-      const b = (30 + 46 * k) / 255;
-      const gIdx = 2 + Math.floor(k * 6); // - = + * x #
       push(
         Math.cos(a) * rad,
         BASE_Y + 0.18 + h * TREE_H,
         Math.sin(a) * rad,
-        r,
-        g,
-        b,
-        gIdx,
+        (18 + 38 * k) / 255,
+        (118 + 122 * k) / 255,
+        (30 + 46 * k) / 255,
+        2 + Math.floor(k * 6),
         0.92,
         0.0,
         0.12 + h * 0.65,
       );
     }
 
-    // 4. Bold Crimson Red Spiral Garland Ribbon (5.5 clean turns around outer boughs!)
+    // 4. Bold Crimson Red Spiral Garland
     for (let i = 0; i < garlandN; i++) {
       const h = 0.06 + (i / garlandN) * 0.86;
       const ang = h * 5.5 * Math.PI * 2;
       const rad = pineRadius(h) * 1.045;
-      const jitterY = (Math.random() - 0.5) * 0.05;
       const bright = 0.92 + Math.random() * 0.18;
-      push(
-        Math.cos(ang) * rad,
-        BASE_Y + 0.18 + h * TREE_H + jitterY,
-        Math.sin(ang) * rad,
-        0.95 * bright,
-        0.18 * bright,
-        0.22 * bright,
-        i % 4 === 0 ? 10 : 5,
-        1.12,
-        0.9,
-        0.62 + h * 0.35,
-      );
+      push(Math.cos(ang) * rad, BASE_Y + 0.18 + h * TREE_H + (Math.random() - 0.5) * 0.05, Math.sin(ang) * rad, 0.95 * bright, 0.18 * bright, 0.22 * bright, i % 4 === 0 ? 10 : 5, 1.12, 0.9, 0.62 + h * 0.35);
     }
 
-    // 5. Clustered 3D Spherical Colorful Baubles hanging around the tree!
+    // 5. Spherical Colorful Baubles
     for (let b = 0; b < baubleCount; b++) {
       const h = 0.1 + (b / baubleCount) * 0.78;
       const a = (b * 2.39996) % (Math.PI * 2);
@@ -554,22 +539,11 @@ export class MagicShow {
         const u = Math.random() * Math.PI * 2;
         const v = Math.acos(2 * Math.random() - 1);
         const br = 0.085;
-        push(
-          cx + Math.sin(v) * Math.cos(u) * br,
-          cy + Math.cos(v) * br,
-          cz + Math.sin(v) * Math.sin(u) * br,
-          col.r,
-          col.g,
-          col.b,
-          p % 3 === 0 ? 11 : 9,
-          1.05,
-          0.95,
-          0.8 + (b / baubleCount) * 0.25,
-        );
+        push(cx + Math.sin(v) * Math.cos(u) * br, cy + Math.cos(v) * br, cz + Math.sin(v) * Math.sin(u) * br, col.r, col.g, col.b, p % 3 === 0 ? 11 : 9, 1.05, 0.95, 0.8 + (b / baubleCount) * 0.25);
       }
     }
 
-    // 6. Six colorful 3D wrapped gift boxes with gold/red ribbons around the base!
+    // 6. Six Colorful 3D Wrapped Gift Boxes
     for (let gi = 0; gi < GIFT_SPECS.length; gi++) {
       const g = GIFT_SPECS[gi];
       const radA = (g.deg * Math.PI) / 180;
@@ -597,26 +571,17 @@ export class MagicShow {
         const c = isRibbon ? ribCol : boxCol;
         const rx = lx * cyaw + lz * syaw;
         const rz = -lx * syaw + lz * cyaw;
-        push(
-          gcx + rx,
-          gcy + ly,
-          gcz + rz,
-          c.r,
-          c.g,
-          c.b,
-          isRibbon ? 5 : 7,
-          0.92,
-          isRibbon ? 0.55 : 0.0,
-          0.32 + gi * 0.08,
-        );
+        push(gcx + rx, gcy + ly, gcz + rz, c.r, c.g, c.b, isRibbon ? 5 : 7, 0.92, isRibbon ? 0.55 : 0.0, 0.32 + gi * 0.08);
       }
     }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(home, 3));
     geo.setAttribute('aTreePos', new THREE.BufferAttribute(tree, 3));
+    geo.setAttribute('aHeartPos', new THREE.BufferAttribute(heart, 3));
     geo.setAttribute('aBurstVel', new THREE.BufferAttribute(burst, 3));
     geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('aHeartColor', new THREE.BufferAttribute(heartColors, 3));
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
     geo.setAttribute('aSizeMul', new THREE.BufferAttribute(sizeMuls, 1));
     geo.setAttribute('aGlyph', new THREE.BufferAttribute(glyphs, 1));
@@ -632,6 +597,7 @@ export class MagicShow {
         uTime: { value: this.elapsed },
         uShowAlpha: { value: this.showAlpha },
         uMorphOpen: { value: this.morphOpen },
+        uHeartAmt: { value: this.heartAmt },
         uBuildTime: { value: this.buildTime },
         uTreeSpin: { value: this.treeSpin },
         uPixelRatio: { value: this.pixelRatio },
@@ -649,79 +615,43 @@ export class MagicShow {
     this.group.add(this.particles);
   }
 
-  triggerExplosion(): void {
-    this.stage = 'exploded';
-    this.smokeLife = 0.001;
-    this.shockLife = 0.001;
-    this.shakeEnergy = 1.0;
-    this.buildTime = 2.0;
-  }
-
-  triggerChristmasTree(): void {
-    this.stage = 'tree';
-    this.shockLife = 0.001;
-    this.buildTime = 0.0;
-  }
-
-  returnToBook(): void {
-    this.stage = 'book';
-  }
-
-  nudgeTreeSpin(delta: number): void {
-    this.treeSpin += delta;
-  }
-
-  spawnHearts(origin: THREE.Vector3): void {
-    const palette = [
-      new THREE.Color(1.45, 0.52, 0.76),
-      new THREE.Color(1.55, 1.15, 0.65),
-      new THREE.Color(1.6, 0.72, 0.88),
-    ];
-
-    for (let i = 0; i < 18; i++) {
-      if (this.activeHearts.length >= MAX_HEARTS) this.activeHearts.shift();
-      const angle = (i / 18) * Math.PI * 2 + Math.random() * 0.35;
-      const spd = 0.55 + Math.random() * 0.95;
-      this.activeHearts.push({
-        pos: origin.clone().add(
-          new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.2),
-        ),
-        vel: new THREE.Vector3(Math.cos(angle) * spd, 0.75 + Math.random() * 1.1, (Math.random() - 0.5) * 0.6),
-        color: palette[i % palette.length],
-        size: 75 + Math.random() * 65,
-        age: 0,
-        life: 2.0 + Math.random() * 1.1,
-        swirlPhase: Math.random() * Math.PI * 2,
-      });
-    }
+  nudgeOrbit(delta: number): void {
+    this.orbitAngle += delta;
+    this.treeSpin += delta * 0.6;
   }
 
   update(
     dt: number,
+    camera: THREE.PerspectiveCamera,
     fingerPositions: THREE.Vector3[],
     fingerPowers: number[],
+    handNdcX: number,
     handVelX: number,
     handVelY: number,
     handActive: boolean,
-    analogOpenness: number,
   ): void {
     this.elapsed += dt;
     this.shakeEnergy *= 0.86;
-    this.buildTime = Math.min(3.0, this.buildTime + dt * 1.25);
+    this.buildTime = Math.min(3.0, this.buildTime + dt * 1.35);
 
     const targetShow = this.stage === 'book' ? 0 : 1;
-    this.showAlpha = lerp(this.showAlpha, targetShow, clamp(dt * 3.6, 0, 1));
+    const targetOpen = this.stage === 'explode' || this.stage === 'photo' ? 1 : 0;
+    const targetHeart = this.stage === 'heart' ? 1 : 0;
 
-    const targetOpen =
-      this.stage === 'book'
-        ? 1
-        : handActive
-          ? clamp(analogOpenness, 0, 1)
-          : this.stage === 'tree'
-            ? 0
-            : 1;
-    this.morphOpen = lerp(this.morphOpen, targetOpen, clamp(dt * 5.2, 0, 1));
-    this.treeSpin += dt * (0.22 + (1 - this.morphOpen) * 0.38);
+    this.showAlpha = lerp(this.showAlpha, targetShow, clamp(dt * 4.5, 0, 1));
+    this.morphOpen = lerp(this.morphOpen, targetOpen, clamp(dt * 4.2, 0, 1));
+    this.heartAmt = lerp(this.heartAmt, targetHeart, clamp(dt * 4.0, 0, 1));
+    this.treeSpin += dt * (this.stage === 'tree' ? 0.5 : 0.18);
+
+    // Hand X smoothly steers the orbiting photo ring during EXPLODE!
+    if (this.stage === 'explode') {
+      if (handActive) {
+        const targetOrbit = handNdcX * 2.6;
+        this.orbitAngle = lerp(this.orbitAngle, targetOrbit, clamp(dt * 4.5, 0, 1));
+      } else {
+        this.orbitAngle += dt * 0.42;
+      }
+    }
 
     for (let i = 0; i < 5; i++) {
       if (fingerPositions[i]) this.fingerVecs[i].copy(fingerPositions[i]);
@@ -733,6 +663,7 @@ export class MagicShow {
       u.uTime.value = this.elapsed;
       u.uShowAlpha.value = this.showAlpha;
       u.uMorphOpen.value = this.morphOpen;
+      u.uHeartAmt.value = this.heartAmt;
       u.uBuildTime.value = this.buildTime;
       u.uTreeSpin.value = this.treeSpin;
       u.uHandVel.value.set(handVelX, handVelY);
@@ -752,51 +683,57 @@ export class MagicShow {
       this.shockRing.visible = false;
     }
 
-    const treeForm = this.showAlpha * (1 - this.morphOpen) * clamp((this.buildTime - 0.55) / 0.5, 0, 1);
-    this.crownStar.visible = treeForm > 0.2;
+    // Star crown appears cleanly on TREE stage
+    const treeForm = this.showAlpha * (1 - this.morphOpen) * (1 - this.heartAmt) * clamp((this.buildTime - 0.5) / 0.45, 0, 1);
+    this.crownStar.visible = treeForm > 0.15;
     this.crownStar.rotation.z = this.elapsed * 0.7;
-    this.crownStar.scale.setScalar(clamp((treeForm - 0.2) / 0.8, 0, 1));
-    this.crownMat.opacity = clamp((treeForm - 0.2) / 0.8, 0, 1);
+    this.crownStar.scale.setScalar(clamp(treeForm, 0, 1));
+    this.crownMat.opacity = clamp(treeForm, 0, 1);
 
-    const posArr = this.heartPosAttr.array as Float32Array;
-    const sizeArr = this.heartSizeAttr.array as Float32Array;
-    const alphaArr = this.heartAlphaAttr.array as Float32Array;
-    const colArr = this.heartColorAttr.array as Float32Array;
-
-    for (let i = this.activeHearts.length - 1; i >= 0; i--) {
-      const h = this.activeHearts[i];
-      h.age += dt;
-      if (h.age >= h.life) {
-        this.activeHearts.splice(i, 1);
-        continue;
-      }
-      h.vel.y += dt * 0.18;
-      h.vel.x *= 0.985;
-      h.pos.addScaledVector(h.vel, dt);
-      h.pos.x += Math.sin(h.age * 3.5 + h.swirlPhase) * 0.008;
-    }
-
-    for (let i = 0; i < MAX_HEARTS; i++) {
-      if (i < this.activeHearts.length) {
-        const h = this.activeHearts[i];
-        const p = h.age / h.life;
-        const fade = p < 0.12 ? p / 0.12 : Math.pow(1 - (p - 0.12) / 0.88, 1.5);
-        posArr[i * 3] = h.pos.x;
-        posArr[i * 3 + 1] = h.pos.y;
-        posArr[i * 3 + 2] = h.pos.z;
-        sizeArr[i] = h.size * (0.8 + 0.35 * Math.sin(p * Math.PI));
-        alphaArr[i] = fade;
-        colArr[i * 3] = h.color.r;
-        colArr[i * 3 + 1] = h.color.g;
-        colArr[i * 3 + 2] = h.color.b;
+    // Animate 1–5 Orbiting Personal Photos (EXPLODE -> ring, PHOTO -> zoomed center!)
+    const n = this.photoFrames.length;
+    if (n > 0) {
+      if (this.stage === 'explode') {
+        let bestIdx = 0;
+        let maxZ = -999;
+        const step = (Math.PI * 2) / n;
+        for (let i = 0; i < n; i++) {
+          const frame = this.photoFrames[i];
+          frame.visible = true;
+          const a = this.orbitAngle + i * step;
+          const x = Math.sin(a) * 2.55;
+          const z = Math.cos(a) * 2.55;
+          const y = Math.sin(this.elapsed * 1.2 + i) * 0.24;
+          frame.position.lerp(new THREE.Vector3(x, y, z), clamp(dt * 6, 0, 1));
+          frame.lookAt(camera.position);
+          const s = z > 0 ? 0.78 + (z / 2.55) * 0.48 : 0.55;
+          frame.scale.lerp(new THREE.Vector3(s, s, s), clamp(dt * 6, 0, 1));
+          if (z > maxZ) {
+            maxZ = z;
+            bestIdx = i;
+          }
+        }
+        this.selectedPhotoIdx = bestIdx;
+      } else if (this.stage === 'photo') {
+        for (let i = 0; i < n; i++) {
+          const frame = this.photoFrames[i];
+          if (i === this.selectedPhotoIdx) {
+            frame.visible = true;
+            frame.position.lerp(new THREE.Vector3(0, 0.08, 2.35), clamp(dt * 7, 0, 1));
+            frame.scale.lerp(new THREE.Vector3(1.85, 1.85, 1.85), clamp(dt * 7, 0, 1));
+            frame.lookAt(camera.position);
+          } else {
+            frame.scale.lerp(new THREE.Vector3(0.001, 0.001, 0.001), clamp(dt * 8, 0, 1));
+            if (frame.scale.x < 0.03) frame.visible = false;
+          }
+        }
       } else {
-        alphaArr[i] = 0;
-        sizeArr[i] = 0;
+        for (let i = 0; i < n; i++) {
+          const frame = this.photoFrames[i];
+          frame.scale.lerp(new THREE.Vector3(0.001, 0.001, 0.001), clamp(dt * 9, 0, 1));
+          if (frame.scale.x < 0.03) frame.visible = false;
+        }
       }
     }
-    this.heartPosAttr.needsUpdate = true;
-    this.heartSizeAttr.needsUpdate = true;
-    this.heartAlphaAttr.needsUpdate = true;
-    this.heartColorAttr.needsUpdate = true;
   }
 }

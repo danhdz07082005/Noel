@@ -174,13 +174,11 @@ export class GestureFsm {
     }
 
     const litCount = candles.filter((c) => c.lit).length;
-    const pct = Math.round(openness * 100);
     let label = '';
-    if (triggerSnapHearts) label = '✨ Búng tay · Tim ánh sáng!';
-    else if (triggerExplode) label = '💥 Nổ bùm cuốn sách!';
-    else if (this.stablePose === 'fist') label = `✊ Nắm tay (${pct}%) · Tụ lực Cây Thông`;
-    else if (this.stablePose === 'pinch') label = '🤏 Cúi gần ngắm trang';
-    else if (litCount > 0) label = `🕯️ ${litCount} nến · Độ xòe ${pct}%`;
+    if (this.stablePose === 'heart' || triggerSnapHearts) label = '🫶 Trái Tim 3D Khổng Lồ!';
+    else if (this.stablePose === 'fist') label = '✊ Cây Thông Giáng Sinh 3D';
+    else if (this.stablePose === 'pinch') label = '🤏 Phóng to ảnh kỷ niệm';
+    else if (litCount > 0) label = '🖐️ Bung Biển Sao · Xoay vòng ảnh';
 
     return {
       active: true,

@@ -12,7 +12,7 @@ export type CameraStatus =
   | 'unavailable'
   | 'error';
 
-export type BookPose = 'none' | 'open' | 'pinch' | 'fist';
+export type BookPose = 'none' | 'open' | 'pinch' | 'fist' | 'heart';
 
 export interface FingertipState {
   x: number;

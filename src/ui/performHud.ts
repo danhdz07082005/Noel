@@ -35,8 +35,8 @@ export function mountPerformHud(
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '🕯️ 5 nến · Vuốt lật trang · ✊→🖐️ Nổ bùm · Xòe/khép nắn Cây Thông · 🤏 Về Sách · ✨ Búng tim · C ẩn/hiện cam · Esc thoát'
-      : 'Space: Nổ ↔ Cây Thông · B: Về Sách · F: Bắn tim · ← → lật trang · 1/2/3 đổi kiểu · C: ô cam · Esc thoát';
+      ? '✊ Cây Thông · 🖐️ Bung Biển Sao & Ảnh · 🤏 Phóng to ảnh · ❤️ Ghép 2 tay Trái Tim · B Sách · C Ô cam · Esc thoát'
+      : 'Space: Cây Thông ↔ Biển Sao ↔ Ảnh ↔ Trái Tim · P: Phóng ảnh · F: Trái Tim · ← → xoay · B: Sách · C: Ô cam · Esc thoát';
   };
 
   const scheduleHideHint = (ms: number) => {
