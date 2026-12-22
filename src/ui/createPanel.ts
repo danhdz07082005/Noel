@@ -108,7 +108,7 @@ export function mountCreatePanel(
           <input id="toggle-audio" type="checkbox" ${config.audioEnabled ? 'checked' : ''} />
         </label>
         <label class="toggle-row">
-          <span>Gương Phép Thuật (nền webcam)</span>
+          <span>Hiện ô camera nhỏ ở góc (phím C)</span>
           <input id="toggle-mirror" type="checkbox" ${config.mirrorEnabled ? 'checked' : ''} />
         </label>
       </div>

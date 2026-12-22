@@ -6,6 +6,7 @@ const SHOW_VERTEX = /* glsl */ `
   attribute vec3 aBurstVel;
   attribute vec3 aColor;
   attribute float aSeed;
+  attribute float aSizeMul;
 
   uniform float uTime;
   uniform float uShowAlpha;
@@ -20,7 +21,6 @@ const SHOW_VERTEX = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    // 1. Exploded swirling cosmos around the magician's hands
     float t = uTime * (0.85 + fract(aSeed * 4.3) * 0.6) + aSeed * 6.28318;
     vec3 burstPos = position + aBurstVel * (1.2 + uMorphOpen * 2.15) + vec3(
       sin(t + aSeed * 9.0) * 0.68,
@@ -28,20 +28,18 @@ const SHOW_VERTEX = /* glsl */ `
       sin(t * 1.1 - aSeed * 11.0) * 0.68
     ) * uMorphOpen;
 
-    // 2. Grand 3D Spiral Christmas Tree formation
     float cs = cos(uTreeSpin);
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
       aTreePos.x * cs - aTreePos.z * sn,
-      aTreePos.y + sin(uTime * 1.6 + aSeed * 15.0) * 0.025,
+      aTreePos.y + sin(uTime * 1.6 + aSeed * 15.0) * 0.024,
       aTreePos.x * sn + aTreePos.z * cs
     );
 
-    // Continuous analog morph: 0.0 = solid 3D Christmas Tree, 1.0 = exploded cosmos (can stop at any %!)
     float openEase = uMorphOpen * uMorphOpen * (3.0 - 2.0 * uMorphOpen);
     vec3 pos = mix(treePos, burstPos, openEase);
 
-    // 5-Fingertip Continuous Force Field (push + swirl + velocity wind!)
+    // 5-Fingertip Continuous Force Field
     if (uShowAlpha > 0.05) {
       for (int i = 0; i < 5; i++) {
         if (uFingerPow[i] > 0.05) {
@@ -58,10 +56,10 @@ const SHOW_VERTEX = /* glsl */ `
     gl_Position = projectionMatrix * mvPos;
 
     float twinkle = 0.78 + 0.22 * sin(uTime * 4.0 + aSeed * 31.0);
-    float sz = mix(17.0, 21.0, openEase);
-    gl_PointSize = clamp((sz * twinkle * uPixelRatio) / max(-mvPos.z, 1.2), 2.0, 24.0);
+    float sz = mix(17.5, 21.5, openEase) * aSizeMul;
+    gl_PointSize = clamp((sz * twinkle * uPixelRatio) / max(-mvPos.z, 1.2), 2.0, 32.0);
 
-    vColor = aColor * (1.32 * twinkle);
+    vColor = aColor * (1.34 * twinkle);
     vAlpha = clamp(uShowAlpha, 0.0, 1.0);
   }
 `;
@@ -75,8 +73,48 @@ const SHOW_FRAGMENT = /* glsl */ `
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     float core = exp(-d * d * 20.0);
-    float halo = smoothstep(0.5, 0.0, d) * 0.55;
-    gl_FragColor = vec4(vColor * (1.4 * core + halo), (core + halo * 0.55) * vAlpha);
+    float halo = smoothstep(0.5, 0.0, d) * 0.56;
+    gl_FragColor = vec4(vColor * (1.42 * core + halo), (core + halo * 0.56) * vAlpha);
+  }
+`;
+
+/**
+ * Luminous soft-glowing SDF heart sprites (crystalline rose-gold aura, NOT flat cutouts!).
+ */
+const HEART_VERTEX = /* glsl */ `
+  attribute float aSize;
+  attribute float aAlpha;
+  attribute vec3 aColor;
+  uniform float uPixelRatio;
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = clamp((aSize * uPixelRatio) / max(-mvPos.z, 1.0), 0.0, 96.0);
+    vColor = aColor;
+    vAlpha = aAlpha;
+  }
+`;
+
+const HEART_FRAGMENT = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha < 0.01) discard;
+    // Smooth analytical heart SDF in [-1.25 .. 1.25]
+    vec2 p = (gl_PointCoord - vec2(0.5, 0.45)) * vec2(2.6, -2.6);
+    p.x = abs(p.x);
+    float a = p.x * p.x + pow(p.y - sqrt(max(p.x, 0.0001)) * 0.72, 2.0) - 0.55;
+    float fill = smoothstep(0.14, -0.18, a);
+    float rim = exp(-abs(a) * 11.0);
+    float aura = exp(-max(a, 0.0) * 5.2) * 0.55;
+    if (fill + aura < 0.02) discard;
+
+    vec3 col = vColor * (0.85 * fill + 1.45 * rim + 0.7 * aura) + vec3(0.45, 0.35, 0.25) * rim;
+    gl_FragColor = vec4(col, clamp(fill * 0.88 + rim * 0.9 + aura * 0.55, 0.0, 1.0) * vAlpha);
   }
 `;
 
@@ -94,7 +132,7 @@ const SMOKE_VERTEX = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = clamp((140.0 + p * 210.0) * (0.7 + fract(aSeed * 5.0) * 0.6) * uPixelRatio / max(-mvPos.z, 1.8), 12.0, 190.0);
-    vAlpha = sin(p * 3.14159265) * 0.24 * (1.0 - p * 0.35);
+    vAlpha = sin(p * 3.14159265) * 0.22 * (1.0 - p * 0.35);
   }
 `;
 
@@ -111,33 +149,20 @@ const SMOKE_FRAGMENT = /* glsl */ `
   }
 `;
 
-interface FlyingHeart {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+interface HeartParticle {
+  pos: THREE.Vector3;
   vel: THREE.Vector3;
-  spin: number;
+  color: THREE.Color;
+  size: number;
   age: number;
   life: number;
+  swirlPhase: number;
 }
 
 export type ShowStage = 'book' | 'exploded' | 'tree';
 
-function createHeartGeometry(): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(0, -0.14);
-  s.bezierCurveTo(-0.18, 0.02, -0.22, 0.22, -0.09, 0.24);
-  s.bezierCurveTo(-0.02, 0.25, 0, 0.16, 0, 0.13);
-  s.bezierCurveTo(0, 0.16, 0.02, 0.25, 0.09, 0.24);
-  s.bezierCurveTo(0.22, 0.22, 0.18, 0.02, 0, -0.14);
-  return new THREE.ShapeGeometry(s, 14);
-}
+const MAX_HEARTS = 64;
 
-/**
- * Freeform Magical Performance VFX:
- * - Book Explosion (HDR Shockwave + Volumetric Smoke Plume + 5,000 colored particles)
- * - Grand 3D Spiral Christmas Tree + HDR Star Crown (formed on Fist!)
- * - Snap-triggered 3D Glowing Flying Hearts (works at ANY moment!)
- */
 export class MagicShow {
   readonly group = new THREE.Group();
 
@@ -150,21 +175,30 @@ export class MagicShow {
   private readonly shockMat: THREE.MeshBasicMaterial;
   private readonly crownStar: THREE.Mesh;
   private readonly crownMat: THREE.MeshBasicMaterial;
-  private readonly heartGeo = createHeartGeometry();
-  private hearts: FlyingHeart[] = [];
+  private readonly floorHalo: THREE.Mesh;
+  private readonly floorMat: THREE.MeshBasicMaterial;
+
+  // GPU glowing SDF heart particle pool
+  private readonly heartPoints: THREE.Points;
+  private readonly heartPosAttr: THREE.BufferAttribute;
+  private readonly heartSizeAttr: THREE.BufferAttribute;
+  private readonly heartAlphaAttr: THREE.BufferAttribute;
+  private readonly heartColorAttr: THREE.BufferAttribute;
+  private readonly heartMat: THREE.ShaderMaterial;
+  private activeHearts: HeartParticle[] = [];
 
   private stage: ShowStage = 'book';
   private showAlpha = 0;
   private morphOpen = 1;
   private treeSpin = 0;
-  private readonly fingerVecs: THREE.Vector3[] = Array.from({ length: 5 }, () => new THREE.Vector3());
-  private readonly fingerPows: number[] = [0, 0, 0, 0, 0];
   private smokeLife = 1;
   private shockLife = 1;
   private shakeEnergy = 0;
   private elapsed = 0;
   private pixelRatio = 1;
   private primaryColor = new THREE.Color(0xffd98a);
+  private readonly fingerVecs: THREE.Vector3[] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  private readonly fingerPows: number[] = [0, 0, 0, 0, 0];
 
   constructor() {
     // 1. Expanding volumetric golden smoke plumes
@@ -216,21 +250,59 @@ export class MagicShow {
     // 3. Radiant HDR Star crowning the Grand Christmas Tree
     const starShape = new THREE.Shape();
     for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 0.3 : 0.12;
+      const r = i % 2 === 0 ? 0.32 : 0.13;
       const a = (i * Math.PI) / 5 + Math.PI / 2;
       if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
       else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     }
     starShape.closePath();
     this.crownMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.8, 1.55, 1.0),
+      color: new THREE.Color(1.85, 1.58, 1.0),
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
     });
     this.crownStar = new THREE.Mesh(new THREE.ShapeGeometry(starShape), this.crownMat);
-    this.crownStar.position.set(0, 2.02, 0);
+    this.crownStar.position.set(0, 2.04, 0);
     this.group.add(this.crownStar);
+
+    // 4. Soft luminous floor ring underneath the Grand Christmas Tree (grounds it in 3D space!)
+    this.floorMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffd98a),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.floorHalo = new THREE.Mesh(new THREE.RingGeometry(1.48, 1.54, 64), this.floorMat);
+    this.floorHalo.rotation.x = -Math.PI * 0.5;
+    this.floorHalo.position.set(0, -1.7, 0);
+    this.floorHalo.visible = false;
+    this.group.add(this.floorHalo);
+
+    // 5. Glowing SDF Heart Sprites
+    this.heartPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS * 3), 3);
+    this.heartSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS), 1);
+    this.heartAlphaAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS), 1);
+    this.heartColorAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS * 3), 3);
+    const hGeo = new THREE.BufferGeometry();
+    hGeo.setAttribute('position', this.heartPosAttr);
+    hGeo.setAttribute('aSize', this.heartSizeAttr);
+    hGeo.setAttribute('aAlpha', this.heartAlphaAttr);
+    hGeo.setAttribute('aColor', this.heartColorAttr);
+
+    this.heartMat = new THREE.ShaderMaterial({
+      vertexShader: HEART_VERTEX,
+      fragmentShader: HEART_FRAGMENT,
+      uniforms: { uPixelRatio: { value: 1 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.heartPoints = new THREE.Points(hGeo, this.heartMat);
+    this.heartPoints.frustumCulled = false;
+    this.group.add(this.heartPoints);
   }
 
   getStage(): ShowStage {
@@ -250,6 +322,8 @@ export class MagicShow {
     this.primaryColor.set(primaryHex);
     this.smokeMat.uniforms.uPixelRatio.value = pixelRatio;
     this.smokeMat.uniforms.uSmokeColor.value.copy(this.primaryColor);
+    this.heartMat.uniforms.uPixelRatio.value = pixelRatio;
+    this.floorMat.color.copy(this.primaryColor);
 
     if (this.particles) {
       this.particles.geometry.dispose();
@@ -257,30 +331,36 @@ export class MagicShow {
       this.group.remove(this.particles);
     }
 
-    const total = Math.max(count, 2200);
+    const total = Math.max(count, 2600);
     const home = new Float32Array(total * 3);
     const tree = new Float32Array(total * 3);
     const burst = new Float32Array(total * 3);
     const colors = new Float32Array(total * 3);
     const seeds = new Float32Array(total);
+    const sizeMuls = new Float32Array(total);
     const palette = photoTints.length > 0 ? photoTints : [this.primaryColor];
 
     for (let i = 0; i < total; i++) {
-      // Home: distributed inside the book's 3D volume
       home[i * 3] = (Math.random() - 0.5) * 3.6;
       home[i * 3 + 1] = (Math.random() - 0.5) * 2.4;
       home[i * 3 + 2] = (Math.random() - 0.5) * 0.35;
 
-      // Tree: lush 3D Fibonacci spiral Christmas Tree with layered boughs
+      // Dual-layer Grand Christmas Tree: lush pine boughs + bright golden garland ribbon + jewel ornaments!
       const t = i / total;
-      const spiral = t * Math.PI * 22 + (i % 4) * (Math.PI * 0.5);
-      const bough = 0.8 + 0.26 * Math.sin(t * Math.PI * 8);
-      const rad = (1 - t) * 1.55 * bough;
-      tree[i * 3] = Math.cos(spiral) * rad + (Math.random() - 0.5) * 0.09;
-      tree[i * 3 + 1] = -1.65 + t * 3.55 + (Math.random() - 0.5) * 0.06;
-      tree[i * 3 + 2] = Math.sin(spiral) * rad + (Math.random() - 0.5) * 0.09;
+      const isGarland = i % 5 === 0;
+      const isOrn = i % 17 === 0;
 
-      // Explosion velocity vector
+      const spiral = isGarland
+        ? t * Math.PI * 10
+        : t * Math.PI * 24 + (i % 4) * (Math.PI * 0.5);
+      const bough = isGarland ? 1.04 : 0.8 + 0.26 * Math.sin(t * Math.PI * 8);
+      const rad = (1 - t) * 1.56 * bough;
+      const jitter = isGarland ? 0.025 : 0.09;
+
+      tree[i * 3] = Math.cos(spiral) * rad + (Math.random() - 0.5) * jitter;
+      tree[i * 3 + 1] = -1.65 + t * 3.58 + (Math.random() - 0.5) * 0.05;
+      tree[i * 3 + 2] = Math.sin(spiral) * rad + (Math.random() - 0.5) * jitter;
+
       const th = Math.random() * Math.PI * 2;
       const ph = Math.acos(2 * Math.random() - 1);
       const spd = 0.5 + Math.random() * 1.3;
@@ -288,10 +368,18 @@ export class MagicShow {
       burst[i * 3 + 1] = Math.cos(ph) * spd * 0.82;
       burst[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * spd;
 
-      const isOrn = i % 9 === 0;
-      const c = isOrn
-        ? palette[i % palette.length]
-        : this.primaryColor.clone().lerp(palette[i % palette.length], 0.38);
+      let c: THREE.Color;
+      if (isOrn) {
+        c = i % 34 === 0 ? new THREE.Color('#ff6e8a') : new THREE.Color('#8ee6ff');
+        sizeMuls[i] = 1.65;
+      } else if (isGarland) {
+        c = new THREE.Color('#ffe8a8');
+        sizeMuls[i] = 1.25;
+      } else {
+        c = this.primaryColor.clone().lerp(palette[i % palette.length], 0.38);
+        sizeMuls[i] = 0.92;
+      }
+
       colors[i * 3] = c.r;
       colors[i * 3 + 1] = c.g;
       colors[i * 3 + 2] = c.b;
@@ -304,6 +392,7 @@ export class MagicShow {
     geo.setAttribute('aBurstVel', new THREE.BufferAttribute(burst, 3));
     geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+    geo.setAttribute('aSizeMul', new THREE.BufferAttribute(sizeMuls, 1));
 
     this.partMat = new THREE.ShaderMaterial({
       vertexShader: SHOW_VERTEX,
@@ -328,7 +417,6 @@ export class MagicShow {
     this.group.add(this.particles);
   }
 
-  /** Explodes the book with HDR shockwave, volumetric smoke, and camera shake! */
   triggerExplosion(): void {
     this.stage = 'exploded';
     this.smokeLife = 0.001;
@@ -336,13 +424,11 @@ export class MagicShow {
     this.shakeEnergy = 1.0;
   }
 
-  /** Pulls all exploded stardust together into a Grand 3D Christmas Tree! */
   triggerChristmasTree(): void {
     this.stage = 'tree';
     this.shockLife = 0.001;
   }
 
-  /** Returns gracefully to the Candlelit Book! */
   returnToBook(): void {
     this.stage = 'book';
   }
@@ -351,42 +437,28 @@ export class MagicShow {
     this.treeSpin += delta;
   }
 
-  /** Finger-snap burst: emits a radiant flock of glowing 3D hearts from the snap point! */
+  /** Emits a graceful spiral fountain of luminous glowing SDF heart sprites! */
   spawnHearts(origin: THREE.Vector3): void {
-    const heartColors = [
-      new THREE.Color(1.75, 0.55, 0.78),
-      new THREE.Color(1.75, 1.35, 0.72),
-      new THREE.Color(1.85, 0.85, 0.95),
+    const palette = [
+      new THREE.Color(1.45, 0.52, 0.76),
+      new THREE.Color(1.55, 1.15, 0.65),
+      new THREE.Color(1.6, 0.72, 0.88),
     ];
 
-    for (let i = 0; i < 16; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: heartColors[i % heartColors.length],
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 1,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.heartGeo, mat);
-      mesh.position.copy(origin).add(
-        new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.25),
-      );
-      const scale = 0.45 + Math.random() * 0.75;
-      mesh.scale.setScalar(scale);
-
-      const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.4;
-      const spd = 0.75 + Math.random() * 1.15;
-      const vel = new THREE.Vector3(Math.cos(angle) * spd, 0.8 + Math.random() * 1.2, (Math.random() - 0.5) * 0.8);
-
-      this.group.add(mesh);
-      this.hearts.push({
-        mesh,
-        mat,
-        vel,
-        spin: (Math.random() - 0.5) * 3.5,
+    for (let i = 0; i < 18; i++) {
+      if (this.activeHearts.length >= MAX_HEARTS) this.activeHearts.shift();
+      const angle = (i / 18) * Math.PI * 2 + Math.random() * 0.35;
+      const spd = 0.55 + Math.random() * 0.95;
+      this.activeHearts.push({
+        pos: origin.clone().add(
+          new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.2),
+        ),
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 0.75 + Math.random() * 1.1, (Math.random() - 0.5) * 0.6),
+        color: palette[i % palette.length],
+        size: 75 + Math.random() * 65,
         age: 0,
-        life: 1.9 + Math.random() * 1.0,
+        life: 2.0 + Math.random() * 1.1,
+        swirlPhase: Math.random() * Math.PI * 2,
       });
     }
   }
@@ -406,7 +478,6 @@ export class MagicShow {
     const targetShow = this.stage === 'book' ? 0 : 1;
     this.showAlpha = lerp(this.showAlpha, targetShow, clamp(dt * 3.6, 0, 1));
 
-    // When hand is active in show mode, hand openness [0..1] continuously sculpts Tree <-> Exploded!
     const targetOpen =
       this.stage === 'book'
         ? 1
@@ -432,47 +503,69 @@ export class MagicShow {
       u.uHandVel.value.set(handVelX, handVelY);
     }
 
-    // Volumetric smoke update
     if (this.smokeLife < 1) {
       this.smokeLife = Math.min(1, this.smokeLife + dt * 0.72);
       this.smokeMat.uniforms.uSmokeLife.value = this.smokeLife;
     }
 
-    // HDR Shockwave ring update
     if (this.shockLife < 1) {
       this.shockLife = Math.min(1, this.shockLife + dt * 1.85);
       this.shockRing.visible = true;
-      const scale = 0.4 + this.shockLife * 6.2;
-      this.shockRing.scale.setScalar(scale);
+      this.shockRing.scale.setScalar(0.4 + this.shockLife * 6.2);
       this.shockMat.opacity = Math.pow(1 - this.shockLife, 1.8) * 0.9;
     } else {
       this.shockRing.visible = false;
     }
 
-    // Grand Christmas Tree star crown scales proportionally as particles form the Tree!
     const treeForm = this.showAlpha * (1 - this.morphOpen);
     this.crownStar.visible = treeForm > 0.25;
     this.crownStar.rotation.z = this.elapsed * 0.7;
     this.crownStar.scale.setScalar(clamp((treeForm - 0.25) / 0.75, 0, 1));
     this.crownMat.opacity = clamp((treeForm - 0.25) / 0.75, 0, 1);
 
-    // Update flying glowing 3D hearts
-    for (let i = this.hearts.length - 1; i >= 0; i--) {
-      const h = this.hearts[i];
+    this.floorHalo.visible = treeForm > 0.2;
+    this.floorMat.opacity = treeForm * 0.16;
+
+    // Update glowing SDF heart sprites
+    const posArr = this.heartPosAttr.array as Float32Array;
+    const sizeArr = this.heartSizeAttr.array as Float32Array;
+    const alphaArr = this.heartAlphaAttr.array as Float32Array;
+    const colArr = this.heartColorAttr.array as Float32Array;
+
+    for (let i = this.activeHearts.length - 1; i >= 0; i--) {
+      const h = this.activeHearts[i];
       h.age += dt;
       if (h.age >= h.life) {
-        this.group.remove(h.mesh);
-        h.mat.dispose();
-        this.hearts.splice(i, 1);
+        this.activeHearts.splice(i, 1);
         continue;
       }
-      const p = h.age / h.life;
-      h.vel.y += dt * 0.25;
+      h.vel.y += dt * 0.18;
       h.vel.x *= 0.985;
-      h.mesh.position.addScaledVector(h.vel, dt);
-      h.mesh.rotation.y += h.spin * dt;
-      h.mesh.rotation.z = Math.sin(h.age * 4 + i) * 0.22;
-      h.mat.opacity = p < 0.15 ? p / 0.15 : Math.pow(1 - (p - 0.15) / 0.85, 1.4);
+      h.pos.addScaledVector(h.vel, dt);
+      h.pos.x += Math.sin(h.age * 3.5 + h.swirlPhase) * 0.008;
     }
+
+    for (let i = 0; i < MAX_HEARTS; i++) {
+      if (i < this.activeHearts.length) {
+        const h = this.activeHearts[i];
+        const p = h.age / h.life;
+        const fade = p < 0.12 ? p / 0.12 : Math.pow(1 - (p - 0.12) / 0.88, 1.5);
+        posArr[i * 3] = h.pos.x;
+        posArr[i * 3 + 1] = h.pos.y;
+        posArr[i * 3 + 2] = h.pos.z;
+        sizeArr[i] = h.size * (0.8 + 0.35 * Math.sin(p * Math.PI));
+        alphaArr[i] = fade;
+        colArr[i * 3] = h.color.r;
+        colArr[i * 3 + 1] = h.color.g;
+        colArr[i * 3 + 2] = h.color.b;
+      } else {
+        alphaArr[i] = 0;
+        sizeArr[i] = 0;
+      }
+    }
+    this.heartPosAttr.needsUpdate = true;
+    this.heartSizeAttr.needsUpdate = true;
+    this.heartAlphaAttr.needsUpdate = true;
+    this.heartColorAttr.needsUpdate = true;
   }
 }

@@ -127,7 +127,6 @@ export class BookScene {
    * N+1 = Final spread: Christmas Tree of Light (Act III)
    */
   private spreadIndex = 0;
-  private mirrorEnabled = true;
   private handZoom = false;
   private handCandlesOut = false;
   private handTiltX = 0;
@@ -150,7 +149,6 @@ export class BookScene {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    videoEl: HTMLVideoElement,
     private readonly callbacks: BookSceneCallbacks = {},
   ) {
     this.renderer = new THREE.WebGLRenderer({
@@ -171,7 +169,7 @@ export class BookScene {
     this.scene.add(this.bookGroup);
     this.bookGroup.add(this.finale.group);
     this.scene.add(this.magic.group);
-    this.handVisual = new HandVisual(videoEl);
+    this.handVisual = new HandVisual();
     this.scene.add(this.handVisual.group);
 
     // Back velvet cover plate (sits underneath right pages)
@@ -422,7 +420,6 @@ export class BookScene {
     this.paletteId = config.palette;
     this.style = config.style;
     this.strokeStrength = config.strokeStrength;
-    this.mirrorEnabled = config.mirrorEnabled;
 
     const p = PALETTES[config.palette];
     this.handVisual.setAccent(p.primary);
@@ -630,34 +627,24 @@ export class BookScene {
       this.triggerSnapHearts(ctrl.palmNdcX, ctrl.palmNdcY);
     }
 
-    // Freeform Fist -> Open -> EXPLODE BOOK!
-    if (ctrl.triggerExplode) {
-      this.magic.triggerExplosion();
-      this.callbacks.onMagicEffect?.('explode');
-      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '💥 Nổ bùm · Vẫy tay múa hạt · Nắm tay hợp Cây Thông');
+    // Effortless return to Book: Pinch while in Tree/Exploded stage -> cleanly returns to Book!
+    if (ctrl.zoomClose && this.magic.getStage() !== 'book') {
+      this.returnToBook();
       return;
     }
 
-    // Freeform Fist Hold while exploded -> GATHER GRAND CHRISTMAS TREE!
-    if (ctrl.triggerGatherTree) {
-      if (this.magic.getStage() === 'exploded') {
-        this.magic.triggerChristmasTree();
-        this.callbacks.onMagicEffect?.('tree');
-        this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '🎄 Cây Thông Giáng Sinh 3D · ✨ Búng tay bắn tim');
-        return;
-      }
-      if (this.magic.getStage() === 'tree') {
-        this.magic.returnToBook();
-        this.callbacks.onMagicEffect?.('book');
-        this.goToSpread(Math.max(1, this.spreadIndex), false);
-        return;
-      }
+    // Freeform Fist -> Open while on Book -> EXPLODE BOOK!
+    if (ctrl.triggerExplode && this.magic.getStage() === 'book') {
+      this.magic.triggerExplosion();
+      this.callbacks.onMagicEffect?.('explode');
+      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), '💥 Nổ bùm · Xòe/khép tay nắn Cây Thông · 🤏 Chụm ngón về Sách');
+      return;
     }
 
     if (ctrl.flipDir !== 0) {
-      if (this.magic.getStage() === 'tree') {
+      if (this.magic.getStage() !== 'book') {
         this.magic.nudgeTreeSpin(ctrl.flipDir * 0.9);
-      } else if (this.magic.getStage() === 'book') {
+      } else {
         this.stepSpread(ctrl.flipDir);
       }
     } else if (this.magic.getStage() === 'book' && this.spreadIndex === 0 && ctrl.pose === 'open' && ctrl.candles.some((c) => c.lit)) {
@@ -669,7 +656,14 @@ export class BookScene {
     }
   }
 
-  render(dt: number, hasActiveHand: boolean, cameraActive = false): void {
+  returnToBook(): void {
+    if (this.magic.getStage() === 'book') return;
+    this.magic.returnToBook();
+    this.callbacks.onMagicEffect?.('book');
+    this.goToSpread(Math.max(1, this.spreadIndex), false);
+  }
+
+  render(dt: number, hasActiveHand: boolean): void {
     this.elapsed += dt;
 
     // Fallback warm single candle following mouse when webcam isn't active
@@ -712,12 +706,12 @@ export class BookScene {
     this.camera.position.x = Math.sin(this.elapsed * 0.25) * 0.12 + shake.x;
     this.camera.lookAt(0, isShow ? 0.15 : this.isFinale() ? 0.45 : 0, 0);
 
-    // Dynamic ambient room color tinted softly by the active page's dominant color!
+    // Keep deep velvety midnight sky so gold tree, jewels & hearts pop with high contrast!
     const baseBg = new THREE.Color(PALETTES[this.paletteId].bg);
-    const activePhoto = this.spreadIndex >= 1 && this.spreadIndex <= this.photoAssets.length
+    const activePhoto = this.magic.getStage() === 'book' && this.spreadIndex >= 1 && this.spreadIndex <= this.photoAssets.length
       ? this.photoAssets[this.spreadIndex - 1]
       : null;
-    const targetBg = activePhoto ? baseBg.clone().lerp(activePhoto.tint, 0.12) : baseBg;
+    const targetBg = activePhoto ? baseBg.clone().lerp(activePhoto.tint, 0.05) : baseBg;
     this.moodBg.lerp(targetBg, clamp(dt * 2.5, 0, 1));
 
     // Animate cover & page flips + z-layering so pages never intersect!
@@ -769,8 +763,6 @@ export class BookScene {
     this.handVisual.update(
       dt,
       this.camera,
-      this.mirrorEnabled,
-      cameraActive,
       this.handLandmarksNdc,
       this.handOpenness,
     );

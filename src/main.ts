@@ -49,7 +49,7 @@ const tracker = new HandTracker(videoEl, (status, detail) => {
   }
 });
 
-const scene = new BookScene(canvas, videoEl, {
+const scene = new BookScene(canvas, {
   onSpreadChange: (_spread, _total, label) => {
     pageTag.textContent = label;
   },
@@ -85,7 +85,10 @@ const scene = new BookScene(canvas, videoEl, {
   },
 });
 
-const hud = mountPerformHud(performEl);
+const hud = mountPerformHud(performEl, () => {
+  config.mirrorEnabled = !config.mirrorEnabled;
+  hud.setPipVisible(config.mirrorEnabled && tracker.getStatus() === 'active');
+});
 
 const createPanel = mountCreatePanel(createEl, config, {
   onConfigChange: (next, focusIndex) => {
@@ -159,7 +162,7 @@ function setMode(next: AppMode): void {
     openOverlay.hide();
     createPanel.hide();
     pageTag.classList.remove('hidden');
-    hud.enter(config.message, tracker.getStatus() === 'active');
+    hud.enter(config.message, tracker.getStatus() === 'active', config.mirrorEnabled);
   }
 }
 
@@ -186,7 +189,8 @@ function enterPerform(): void {
     void tracker.start().then((ok) => {
       if (ok && mode === 'perform') {
         hud.updateCameraHint(true);
-        showToast('🕯️ Đã bật nến 5 đầu ngón tay — vuốt ngang để mở sách!', 2800);
+        hud.setPipVisible(config.mirrorEnabled);
+        showToast('🕯️ Đã bật nến 5 đầu ngón tay — bấm C để ẩn/hiện ô camera góc!', 2800);
       }
     });
   }
@@ -212,6 +216,11 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === ' ') {
     e.preventDefault();
     scene.cycleMagicStage();
+  } else if (e.key === 'b' || e.key === 'B') {
+    scene.returnToBook();
+  } else if (e.key === 'c' || e.key === 'C') {
+    config.mirrorEnabled = !config.mirrorEnabled;
+    hud.setPipVisible(config.mirrorEnabled && tracker.getStatus() === 'active');
   } else if (e.key === 'f' || e.key === 'F') {
     scene.triggerSnapHearts();
   } else if (e.key === '1') {
@@ -244,6 +253,9 @@ function tick(now: number): void {
       if (mode === 'create') {
         const preview = createPanel.getPreviewCanvas();
         if (preview) tracker.drawPreview(preview, latestHandFrame);
+      } else if (mode === 'perform' && config.mirrorEnabled) {
+        const pip = hud.getPipCanvas();
+        if (pip) tracker.drawPreview(pip, latestHandFrame);
       }
 
       const ctrl = fsm.update(latestHandFrame, now);
@@ -258,7 +270,7 @@ function tick(now: number): void {
     // Keep 3D render loop resilient
   }
 
-  scene.render(dt, handActive, tracker.getStatus() === 'active');
+  scene.render(dt, handActive);
   requestAnimationFrame(tick);
 }
 
