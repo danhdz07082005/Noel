@@ -117,14 +117,14 @@ const SHOW_VERTEX = /* glsl */ `
     float buildReveal = smoothstep(aDelay - 0.12, aDelay + 0.25, uBuildTime);
     float reveal = mix(buildReveal, 1.0, max(openEase, heartEase));
 
-    float twinkle = 0.82 + 0.18 * sin(uTime * 4.2 + aSeed * 37.0);
-    float treeSz = 13.8 * aSizeMul;
+    float twinkle = 0.85 + 0.15 * sin(uTime * 4.2 + aSeed * 37.0);
+    float treeSz = 16.5 * aSizeMul;
     float heartSz = mix(7.6, 14.5, step(0.88, aSeed)) * (0.78 + fract(aSeed * 7.3) * 0.45);
     float sz = mix(mix(treeSz, 12.5 * aSizeMul, openEase), heartSz, heartEase);
-    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 2.5, 22.0);
+    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 3.0, 24.0);
 
-    // Subtle 3D specular shading on sculpted heart front vs back
-    float zDepth = clamp(1.18 - (-mvPos.z - 4.3) * 0.14, 0.42, 1.15);
+    // Properly centered depth lighting for camera at z = 6.5 so emerald pine pops vividly!
+    float zDepth = clamp(1.28 - (-mvPos.z - 5.6) * 0.16, 0.58, 1.32);
     vec3 baseCol = mix(aColor, aHeartColor, heartEase);
     float bloomAmt = mix(aBloomBoost, step(0.84, aSeed) * 0.85 + 0.18, heartEase);
     vColor = baseCol * zDepth * mix(1.0, 1.38 * twinkle, bloomAmt);
@@ -208,7 +208,9 @@ function pineRadius(h: number, ang = 0): number {
   const frac = (h * TIERS) % 1;
   const tierIdx = Math.floor(h * TIERS);
   const boughs = 7 + (TIERS - tierIdx);
-  const scallop = 0.90 + 0.10 * Math.cos(ang * boughs + tierIdx * 1.1);
+  // Smoothly taper scallop to 1.0 near the apex so the top tip sits dead-center under the star!
+  const scallopAmp = 0.09 * clamp((0.92 - h) / 0.25, 0, 1);
+  const scallop = 1 - scallopAmp + scallopAmp * Math.cos(ang * boughs + tierIdx * 1.1);
   return TREE_R * Math.pow(1 - h, 0.92) * (0.58 + 0.42 * (1 - frac)) * scallop;
 }
 
@@ -397,14 +399,14 @@ export class MagicShow {
       this.group.remove(this.particles);
     }
 
-    const scale = clamp(count / 3400, 0.65, 1.4);
+    const scale = clamp(count / 3400, 0.65, 1.45);
     this.ornaments.rebuild(scale);
 
-    const groundN = Math.round(4200 * scale);
-    const trunkN = Math.round(680 * scale);
-    const bodyN = Math.round(26500 * scale);
-    const fairyLightN = Math.round(280 * scale);
-    const garlandN = Math.round(1800 * scale);
+    const groundN = Math.round(4800 * scale);
+    const trunkN = Math.round(900 * scale);
+    const bodyN = Math.round(44000 * scale);
+    const fairyLightN = Math.round(320 * scale);
+    const garlandN = Math.round(2000 * scale);
     const total = groundN + trunkN + bodyN + fairyLightN + garlandN;
 
     const home = new Float32Array(total * 3);
@@ -540,29 +542,31 @@ export class MagicShow {
       push(Math.cos(a) * rad, BASE_Y + Math.random() * 0.42, Math.sin(a) * rad, 0.48, 0.3, 0.16, 7, 0.95, 0.0, 0.08);
     }
 
-    // 3. Lush 7-Tier Rich Emerald Green Spruce Pine with crisp snow-dusted tips!
+    // 3. Ultra-Dense 44k-Point 7-Tier Vibrant Emerald Spruce Pine with snow-dusted tips!
     for (let i = 0; i < bodyN; i++) {
-      const h = Math.pow(Math.random(), 0.85);
+      const h = Math.pow(Math.random(), 0.84);
       const a = Math.random() * Math.PI * 2;
-      const shell = 1 - Math.pow(Math.random(), 3.6) * 0.62;
+      // Concentrate 80% of needles near the crisp outer pine bough silhouette so every tier pops sharply!
+      const shell = 1 - Math.pow(Math.random(), 4.2) * 0.55;
       const rad = pineRadius(h, a) * shell;
       const droop = -0.065 * shell * (1 - h);
       const k = Math.random();
-      const snowTip = shell > 0.94 && ((h * TIERS) % 1) < 0.22 && k > 0.64;
+      const snowTip = shell > 0.95 && ((h * TIERS) % 1) < 0.2 && k > 0.68;
       if (snowTip) {
-        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.84, 0.94, 1.0, 5, 0.88, 0.12, 0.12 + h * 0.65);
+        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.88, 0.96, 1.0, 11, 0.9, 0.1, 0.12 + h * 0.65);
       } else {
-        // Deep forest green inside -> vibrant lush emerald spruce on outer tips!
-        const lit = 0.45 + shell * 0.55;
+        // Rich, unmistakable vibrant emerald-to-bright-spruce greens!
+        const lit = 0.62 + shell * 0.48;
+        const fullerGlyph = 5 + Math.floor(k * 7); // *, x, #, %, @, ✦, ● -> rich full pine needles!
         push(
           Math.cos(a) * rad,
           BASE_Y + 0.18 + h * TREE_H + droop,
           Math.sin(a) * rad,
-          ((10 + 28 * k) * lit) / 255,
-          ((115 + 128 * k) * lit) / 255,
-          ((26 + 44 * k) * lit) / 255,
-          2 + Math.floor(k * 6),
-          1.05,
+          ((18 + 46 * k) * lit) / 255,
+          ((158 + 96 * k) * lit) / 255,
+          ((42 + 64 * k) * lit) / 255,
+          fullerGlyph > 9 ? 9 : fullerGlyph,
+          1.12,
           0.0,
           0.12 + h * 0.65,
         );

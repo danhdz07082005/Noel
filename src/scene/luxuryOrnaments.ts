@@ -10,7 +10,8 @@ function pineRadius(h: number, ang: number): number {
   const frac = (h * TIERS) % 1;
   const tierIdx = Math.floor(h * TIERS);
   const boughs = 7 + (TIERS - tierIdx);
-  const scallop = 0.91 + 0.09 * Math.cos(ang * boughs + tierIdx * 1.1);
+  const scallopAmp = 0.09 * clamp((0.92 - h) / 0.25, 0, 1);
+  const scallop = 1 - scallopAmp + scallopAmp * Math.cos(ang * boughs + tierIdx * 1.1);
   return TREE_R * Math.pow(1 - h, 0.92) * (0.58 + 0.42 * (1 - frac)) * scallop;
 }
 
@@ -133,7 +134,8 @@ export class LuxuryOrnaments {
       bevelSize: 0.022,
       bevelSegments: 3,
     });
-    starGeo.center();
+    // Center strictly along Z only so geometric star origin stays dead-center at (0, 0, 0)!
+    starGeo.translate(0, 0, -0.04);
 
     this.starMat = new THREE.MeshStandardMaterial({
       color: 0xffd250,
@@ -144,7 +146,8 @@ export class LuxuryOrnaments {
       envMapIntensity: 1.25,
     });
     this.starMesh = new THREE.Mesh(starGeo, this.starMat);
-    this.starMesh.position.set(0, BASE_Y + TREE_H + 0.22, 0);
+    // Seated dead-center directly on top of the cone apex (BASE_Y + 0.18 + TREE_H)
+    this.starMesh.position.set(0, BASE_Y + 0.18 + TREE_H + 0.14, 0);
     this.group.add(this.starMesh);
 
     // 2. Seven Solid 3D Wrapped Gift Boxes with Crisp Metallic Cross Ribbons around the base!
