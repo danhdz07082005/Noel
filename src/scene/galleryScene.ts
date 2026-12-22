@@ -21,12 +21,14 @@ import {
   SNOW_FRAGMENT,
   SNOW_VERTEX,
 } from './artShaders';
+import { StardustDance } from './stardustDance';
 
 interface ArtCard {
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
   texture: THREE.Texture;
   asciiTexture: THREE.CanvasTexture;
+  image: HTMLImageElement;
   index: number;
   offset: THREE.Vector3;
   vel: THREE.Vector3;
@@ -50,6 +52,7 @@ export class GalleryScene {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly raycaster = new THREE.Raycaster();
   private readonly cardsGroup = new THREE.Group();
+  private readonly stardust = new StardustDance();
 
   private cards: ArtCard[] = [];
   private snowPoints: THREE.Points | null = null;
@@ -98,6 +101,9 @@ export class GalleryScene {
   private windY = 0;
   private garlandSag = 0;
   private garlandPullX = 0;
+  private danceHandWorld = new THREE.Vector3(0, 0, 0.9);
+  private danceHandActive = false;
+  private danceVortex = false;
 
   private elapsed = 0;
   private burstEnergy = 0;
@@ -121,6 +127,7 @@ export class GalleryScene {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 45);
     this.camera.position.set(0, 0.06, 5.95);
     this.scene.add(this.cardsGroup);
+    this.scene.add(this.stardust.group);
 
     // Fairy-light garland wire + glowing bulbs
     this.garlandPositions = new Float32Array(GARLAND_SEGMENTS * 3);
@@ -256,6 +263,13 @@ export class GalleryScene {
       this.lastPointerX = e.clientX;
       this.canvas.setPointerCapture(e.pointerId);
 
+      if (this.stardust.isActive()) {
+        this.danceHandWorld.copy(this.ndcToPlane(this.pointerNdc.x, this.pointerNdc.y, 0.9));
+        this.danceHandActive = true;
+        this.danceVortex = true;
+        return;
+      }
+
       const hit = this.pickCardAt(this.pointerNdc.x, this.pointerNdc.y);
       if (hit !== null) {
         this.pointerMode = 'grab';
@@ -273,6 +287,12 @@ export class GalleryScene {
       this.pointerMoved = true;
       this.windX = clamp(this.windX + (this.pointerNdc.x - prevX) * 4.5, -1.8, 1.8);
 
+      if (this.stardust.isActive()) {
+        this.danceHandWorld.copy(this.ndcToPlane(this.pointerNdc.x, this.pointerNdc.y, 0.9));
+        this.danceHandActive = true;
+        return;
+      }
+
       if (!this.pointerDown) return;
       if (this.pointerMode === 'grab') {
         this.grabbedWorld.copy(this.ndcToPlane(this.pointerNdc.x, this.pointerNdc.y, 1.3));
@@ -284,6 +304,7 @@ export class GalleryScene {
     });
 
     const release = () => {
+      this.danceVortex = false;
       if (this.pointerMode === 'grab' && this.grabbedIndex !== null) {
         this.focusCard(this.grabbedIndex, false);
         this.callbacks.onGrabRelease?.();
@@ -317,6 +338,7 @@ export class GalleryScene {
     if (this.snowMat) this.snowMat.uniforms.uPixelRatio.value = dpr;
     if (this.bokehMat) this.bokehMat.uniforms.uPixelRatio.value = dpr;
     this.bulbMat.uniforms.uPixelRatio.value = dpr;
+    this.stardust.setStyle(dpr, PALETTES[this.paletteId].primary);
   }
 
   private buildAtmosphere(): void {
@@ -430,6 +452,8 @@ export class GalleryScene {
     this.fireflyMat.color.set(palette.primary);
     this.garlandMat.color.set(palette.secondary);
     this.bulbMat.uniforms.uColor.value.set(palette.primary);
+    const dprNow = Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[config.quality].pixelRatioCap);
+    this.stardust.setStyle(dprNow, palette.primary);
 
     if (qualityChanged) {
       this.resize();
@@ -507,6 +531,7 @@ export class GalleryScene {
         material: mat,
         texture: tex,
         asciiTexture: asciiTex,
+        image: img,
         index,
         offset: new THREE.Vector3(),
         vel: new THREE.Vector3(),
@@ -541,8 +566,44 @@ export class GalleryScene {
     if (focused) focused.drawProgress = 0.01;
   }
 
+  /**
+   * Toggles the 10,000-particle Stardust Dance:
+   * - From Polaroid -> shatters the focused photo into glowing colored particles you can conduct!
+   * - From Dance -> rewinds all particles back into the NEXT Polaroid artwork!
+   */
+  toggleStardustDance(): boolean {
+    if (this.stardust.isActive()) {
+      const nextIdx = this.cards.length > 1 ? (this.focusedIndex + 1) % this.cards.length : 0;
+      this.stardust.reassemble(() => {
+        this.focusCard(nextIdx, true);
+      });
+      this.burstEnergy = 0.8;
+      return false;
+    }
+
+    const card = this.cards[this.focusedIndex];
+    if (!card) return false;
+
+    const gridMap: Record<QualityTier, [number, number]> = {
+      low: [72, 90],
+      medium: [92, 115],
+      high: [110, 136],
+    };
+    const [cols, rows] = gridMap[this.quality];
+    this.grabbedIndex = null;
+    this.burstEnergy = 1.0;
+    this.stardust.burstFromImage(card.image, card.mesh.position, card.mesh.scale.x, cols, rows);
+    return true;
+  }
+
+  isDancing(): boolean {
+    return this.stardust.isActive();
+  }
+
   applyHandControl(ctrl: ArtistControl): void {
     if (!ctrl.active) {
+      this.danceHandActive = false;
+      this.danceVortex = false;
       if (this.pointerMode !== 'grab' && this.grabbedIndex !== null) {
         this.focusCard(this.grabbedIndex, false);
         this.grabbedIndex = null;
@@ -555,8 +616,19 @@ export class GalleryScene {
     this.windX = clamp(this.windX + ctrl.velX * 3.8, -2.2, 2.2);
     this.windY = clamp(this.windY + ctrl.velY * 2.2, -1.2, 1.2);
 
+    const handWorld = this.ndcToPlane(ctrl.ndcX, ctrl.ndcY, 1.15);
+
     if (ctrl.triggerRedraw) {
-      this.replayDrawAndBurst();
+      this.toggleStardustDance();
+      return;
+    }
+
+    if (this.stardust.isActive()) {
+      this.danceHandWorld.copy(handWorld);
+      this.danceHandActive = true;
+      this.danceVortex = ctrl.grabbing;
+      this.pushFireflyPoint(handWorld);
+      return;
     }
 
     if (Math.abs(ctrl.scrollDelta) > 0.002) {
@@ -566,8 +638,6 @@ export class GalleryScene {
         Math.max(this.cards.length - 1, 0),
       );
     }
-
-    const handWorld = this.ndcToPlane(ctrl.ndcX, ctrl.ndcY, 1.3);
 
     if (ctrl.grabbing) {
       if (this.grabbedIndex === null) {
@@ -713,6 +783,19 @@ export class GalleryScene {
     }
 
     this.updateGarland(dt);
+    this.stardust.update(
+      dt,
+      this.danceHandWorld,
+      this.windX,
+      this.windY,
+      this.danceHandActive || this.pointerDown,
+      this.danceVortex,
+    );
+
+    const dissolve = this.stardust.getDissolve();
+    this.cardsGroup.visible = dissolve < 0.25;
+    this.garlandLine.visible = dissolve < 0.35;
+    this.bulbPoints.visible = dissolve < 0.35;
 
     // Polaroids hanging from the garland with visual hierarchy + chain-reaction sway
     for (let i = 0; i < this.cards.length; i++) {

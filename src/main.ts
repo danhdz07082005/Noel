@@ -127,6 +127,7 @@ function setMode(next: AppMode): void {
     openOverlay.hide();
     createPanel.show();
     hud.exit();
+    audio.stopRevealLoop();
     counterTag.classList.remove('hidden');
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
@@ -192,8 +193,14 @@ window.addEventListener('keydown', (e) => {
     audio.playSparkle();
   } else if (e.key === ' ') {
     e.preventDefault();
-    scene.replayDrawAndBurst();
+    const dancing = scene.toggleStardustDance();
     audio.playExplodeBurst();
+    if (dancing) {
+      audio.startRevealLoop();
+      showToast('✨ Bung 10.000 hạt sao! Rê tay/chuột để múa, giữ chuột tạo xoáy thiên hà', 3000);
+    } else {
+      audio.stopRevealLoop();
+    }
   } else if (e.key === '1') {
     switchStyle('sketch');
   } else if (e.key === '2') {
@@ -227,7 +234,11 @@ function tick(now: number): void {
 
       const ctrl = fsm.update(latestHandFrame, now);
       if (mode === 'perform') hud.setGesture(ctrl.label);
-      if (ctrl.triggerRedraw) audio.playExplodeBurst();
+      if (ctrl.triggerRedraw) {
+        audio.playExplodeBurst();
+        if (!scene.isDancing()) audio.startRevealLoop();
+        else audio.stopRevealLoop();
+      }
       scene.applyHandControl(ctrl);
     }
   } catch {

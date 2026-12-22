@@ -8,7 +8,7 @@ const POSE_LABELS: Record<ArtistPose, string> = {
   none: '',
   open: '✋ Tay mở · Đom đóm & Lướt tranh',
   pinch: '🤏 Chụm ngón · Kéo dây đàn hồi',
-  fist: '✊ Nắm tay · Thả để vẽ lại',
+  fist: '✊ Nắm tay · Thả để bung múa hạt sao',
 };
 
 export class GestureFsm {
