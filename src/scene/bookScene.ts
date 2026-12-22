@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -166,6 +167,7 @@ export class BookScene {
     this.camera.lookAt(0, 0, 0);
 
     this.scene.background = this.moodBg;
+    this.setupStudioLighting();
     this.bookGroup.rotation.x = -0.14;
     this.scene.add(this.bookGroup);
     this.bookGroup.add(this.finale.group);
@@ -274,11 +276,37 @@ export class BookScene {
     return { mesh, mat, flip: initialFlip, targetFlip: initialFlip, drawProgress: 0.02 };
   }
 
+  private setupStudioLighting(): void {
+    // HDR Studio reflections (RoomEnvironment) for mirror-gold & clearcoat ruby 3D ornaments!
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.36);
+    this.scene.add(ambient);
+
+    const innerWarm = new THREE.PointLight(0xffb44c, 1.35, 10);
+    innerWarm.position.set(0, 0.4, 0.4);
+    this.scene.add(innerWarm);
+
+    const keyGold = new THREE.SpotLight(0xffd27a, 14, 24, 0.65, 0.7);
+    keyGold.position.set(5, 7, 7);
+    this.scene.add(keyGold);
+
+    const rimBlue = new THREE.SpotLight(0x5588ff, 12, 24, 0.7, 0.7);
+    rimBlue.position.set(-6, 4, -5);
+    this.scene.add(rimBlue);
+
+    const fill = new THREE.DirectionalLight(0xfff0d4, 0.45);
+    fill.position.set(0, 1, 8);
+    this.scene.add(fill);
+  }
+
   private setupComposer(): void {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Selective HDR Bloom: threshold 0.94 ensures ONLY flames, gilded spine & finale tree bloom!
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.52, 0.45, 0.94);
+    // Selective HDR Bloom: crisp luxury sparkle without washing out dark midnight sky or emerald pine!
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.28, 0.34, 0.96);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }

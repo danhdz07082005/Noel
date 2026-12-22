@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../utils/math';
+import { LuxuryOrnaments } from './luxuryOrnaments';
 
 const GLYPHS = ['.', ':', '-', '=', '+', '*', 'x', '#', '%', '@', '✦', '●'];
 
@@ -263,8 +264,7 @@ export class MagicShow {
   private readonly smokeMat: THREE.ShaderMaterial;
   private readonly shockRing: THREE.Mesh;
   private readonly shockMat: THREE.MeshBasicMaterial;
-  private readonly crownStar: THREE.Mesh;
-  private readonly crownMat: THREE.MeshBasicMaterial;
+  private readonly ornaments = new LuxuryOrnaments();
 
   // 1–5 Orbiting Personal Photo Frames (bloom out in EXPLODE, zoom front-and-center in PHOTO!)
   private readonly photoGroup = new THREE.Group();
@@ -337,24 +337,8 @@ export class MagicShow {
     this.shockRing.visible = false;
     this.group.add(this.shockRing);
 
-    // 3. Radiant HDR Gold Star Crown
-    const starShape = new THREE.Shape();
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 0.34 : 0.13;
-      const a = (i * Math.PI) / 5 + Math.PI / 2;
-      if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    starShape.closePath();
-    this.crownMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.85, 1.58, 0.72),
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0,
-    });
-    this.crownStar = new THREE.Mesh(new THREE.ShapeGeometry(starShape), this.crownMat);
-    this.crownStar.position.set(0, BASE_Y + TREE_H + 0.16, 0);
-    this.group.add(this.crownStar);
+    // 3. Luxury 3D PBR Metallic Ornaments + Extruded Beveled 3D Gold Star
+    this.group.add(this.ornaments.group);
   }
 
   getStage(): ShowStage {
@@ -442,16 +426,18 @@ export class MagicShow {
       this.group.remove(this.particles);
     }
 
-    const scale = clamp(count / 3400, 0.65, 1.45);
-    const groundN = Math.round(6200 * scale);
-    const trunkN = Math.round(640 * scale);
-    const bodyN = Math.round(24500 * scale);
+    const scale = clamp(count / 3400, 0.65, 1.4);
+    this.ornaments.rebuild(scale);
+
+    const groundN = Math.round(4800 * scale);
+    const trunkN = Math.round(520 * scale);
+    const bodyN = Math.round(19000 * scale);
     const fairyLightN = Math.round(1400 * scale);
-    const garlandN = Math.round(4800 * scale);
-    const baubleCount = 48;
-    const ptsPerBauble = 42;
+    const garlandN = Math.round(4000 * scale);
+    const baubleCount = 24;
+    const ptsPerBauble = 28;
     const baubleN = baubleCount * ptsPerBauble;
-    const ptsPerGift = Math.round(640 * scale);
+    const ptsPerGift = Math.round(520 * scale);
     const giftN = GIFT_SPECS.length * ptsPerGift;
     const total = groundN + trunkN + bodyN + fairyLightN + garlandN + baubleN + giftN;
 
@@ -819,17 +805,37 @@ export class MagicShow {
       this.shockRing.visible = false;
     }
 
-    // Star crown appears cleanly on TREE stage
-    const treeForm = this.showAlpha * (1 - this.morphOpen) * (1 - this.heartAmt) * clamp((this.buildTime - 0.5) / 0.45, 0, 1);
-    this.crownStar.visible = treeForm > 0.15;
-    this.crownStar.rotation.z = this.elapsed * 0.7;
-    this.crownStar.scale.setScalar(clamp(treeForm, 0, 1));
-    this.crownMat.opacity = clamp(treeForm, 0, 1);
+    // Update Luxury 3D PBR Metallic Ornaments + Extruded Beveled 3D Gold Star!
+    this.ornaments.update(
+      this.elapsed,
+      this.showAlpha,
+      this.morphOpen,
+      this.heartAmt,
+      this.treeSpin,
+      this.buildTime,
+    );
 
-    // Animate 1–5 Orbiting Personal Photos (EXPLODE -> spring carousel, PHOTO -> zoomed center!)
+    // Animate 1–5 Personal Photos:
+    // - TREE: hang like glowing gilded Polaroid ornaments spirally around the Christmas Tree!
+    // - EXPLODE: bloom into front-center spring carousel (tilt wrist / swipe to switch!)
+    // - PHOTO: zoom razor-sharp right to center-front
     const n = this.photoFrames.length;
     if (n > 0) {
-      if (this.stage === 'explode') {
+      if (this.stage === 'tree') {
+        for (let i = 0; i < n; i++) {
+          const frame = this.photoFrames[i];
+          frame.visible = true;
+          const h = 0.22 + ((i + 0.5) / n) * 0.58;
+          const ang = this.treeSpin + (i / n) * Math.PI * 2 + 0.5;
+          const rad = pineRadius(h, ang) + 0.34;
+          const tx = Math.cos(ang) * rad;
+          const ty = BASE_Y + 0.22 + h * TREE_H + Math.sin(this.elapsed * 1.4 + i) * 0.05;
+          const tz = Math.sin(ang) * rad;
+          frame.position.lerp(new THREE.Vector3(tx, ty, tz), clamp(dt * 5.5, 0, 1));
+          frame.lookAt(tx * 2.2, ty + 0.15, tz * 2.2);
+          frame.scale.lerp(new THREE.Vector3(0.42, 0.42, 0.42), clamp(dt * 5.5, 0, 1));
+        }
+      } else if (this.stage === 'explode') {
         const step = (Math.PI * 2) / n;
         for (let i = 0; i < n; i++) {
           const frame = this.photoFrames[i];
