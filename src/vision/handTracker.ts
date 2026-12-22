@@ -1,5 +1,5 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
-import type { ArtistPose, CameraStatus, HandFrame } from '../types';
+import type { BookPose, CameraStatus, FingertipState, HandFrame } from '../types';
 
 const WASM_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
 const MODEL_CDN =
@@ -20,43 +20,44 @@ function dist2d(a: Landmark, b: Landmark): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function isExtended(lm: Landmark[], tip: number, pip: number): boolean {
-  return dist2d(lm[tip], lm[0]) > dist2d(lm[pip], lm[0]) * 1.12;
+function isFingerExtended(lm: Landmark[], tip: number, pip: number): boolean {
+  return dist2d(lm[tip], lm[0]) > dist2d(lm[pip], lm[0]) * 1.1;
 }
 
 /**
- * 3 rock-solid, non-overlapping poses:
- * - pinch: thumb + index close -> grab Polaroid on elastic string
- * - fist: all fingers curled -> charge & release to burst/re-draw
- * - open: hand open -> firefly cursor + wind blows snow + glide gallery
+ * Extracts all 5 fingertips (4, 8, 12, 16, 20) as individual candle flames
+ * plus clean pose classification (open / pinch / fist).
  */
-function classifyPose(lm: Landmark[]): { pose: ArtistPose; cursorX: number; cursorY: number } {
+function analyzeHand(lm: Landmark[]): { pose: BookPose; fingertips: FingertipState[] } {
   const palmScale = Math.max(dist2d(lm[0], lm[9]), 0.001);
   const pinchRatio = dist2d(lm[4], lm[8]) / palmScale;
 
-  const openCount =
-    Number(isExtended(lm, 8, 6)) +
-    Number(isExtended(lm, 12, 10)) +
-    Number(isExtended(lm, 16, 14)) +
-    Number(isExtended(lm, 20, 18));
+  const thumbLit = dist2d(lm[4], lm[17]) > palmScale * 0.72;
+  const indexLit = isFingerExtended(lm, 8, 6);
+  const middleLit = isFingerExtended(lm, 12, 10);
+  const ringLit = isFingerExtended(lm, 16, 14);
+  const pinkyLit = isFingerExtended(lm, 20, 18);
 
-  if (pinchRatio < 0.42) {
+  const fingertips: FingertipState[] = [
+    { x: lm[4].x, y: lm[4].y, lit: thumbLit },
+    { x: lm[8].x, y: lm[8].y, lit: indexLit },
+    { x: lm[12].x, y: lm[12].y, lit: middleLit },
+    { x: lm[16].x, y: lm[16].y, lit: ringLit },
+    { x: lm[20].x, y: lm[20].y, lit: pinkyLit },
+  ];
+
+  const mainOpen = Number(indexLit) + Number(middleLit) + Number(ringLit) + Number(pinkyLit);
+
+  if (pinchRatio < 0.38) {
+    return { pose: 'pinch', fingertips };
+  }
+  if (mainOpen === 0) {
     return {
-      pose: 'pinch',
-      cursorX: (lm[4].x + lm[8].x) * 0.5,
-      cursorY: (lm[4].y + lm[8].y) * 0.5,
+      pose: 'fist',
+      fingertips: fingertips.map((f) => ({ ...f, lit: false })),
     };
   }
-
-  if (openCount === 0) {
-    return { pose: 'fist', cursorX: lm[9].x, cursorY: lm[9].y };
-  }
-
-  if (openCount >= 2) {
-    return { pose: 'open', cursorX: lm[8].x, cursorY: lm[8].y };
-  }
-
-  return { pose: 'none', cursorX: lm[8].x, cursorY: lm[8].y };
+  return { pose: 'open', fingertips };
 }
 
 export class HandTracker {
@@ -95,7 +96,7 @@ export class HandTracker {
 
   private async startInternal(): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
-      this.setStatus('unavailable', 'Không có webcam — kéo trực tiếp bằng chuột/phím.');
+      this.setStatus('unavailable', 'Không có webcam — dùng chuột soi nến & lật trang.');
       return false;
     }
 
@@ -117,7 +118,7 @@ export class HandTracker {
       return false;
     }
 
-    this.setStatus('loading', 'Đang tải mô hình nhận diện tay...');
+    this.setStatus('loading', 'Đang tải mô hình 21 khớp tay...');
     try {
       const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
       this.landmarker = await HandLandmarker.createFromOptions(vision, {
@@ -129,7 +130,7 @@ export class HandTracker {
         minTrackingConfidence: 0.58,
       });
       this.lastVideoTs = 0;
-      this.setStatus('active', 'Camera sẵn sàng');
+      this.setStatus('active', 'Camera sẵn sàng · 5 đầu ngón tay = 5 ngọn nến');
       return true;
     } catch {
       this.stop();
@@ -161,13 +162,12 @@ export class HandTracker {
       const result = this.landmarker.detectForVideo(this.videoEl, ts);
       if (!result.landmarks || result.landmarks.length === 0) return null;
       const lm = result.landmarks[0];
-      const { pose, cursorX, cursorY } = classifyPose(lm);
+      const { pose, fingertips } = analyzeHand(lm);
       return {
         pose,
-        cursorX,
-        cursorY,
         palmX: lm[9].x,
         palmY: lm[9].y,
+        fingertips,
         landmarks: lm,
         timestampMs: nowMs,
       };
@@ -192,8 +192,8 @@ export class HandTracker {
 
     if (!frame || frame.landmarks.length === 0) return;
 
-    ctx.strokeStyle = 'rgba(248, 223, 164, 0.85)';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(255, 217, 138, 0.85)';
+    ctx.lineWidth = 1.5;
     for (const [a, b] of HAND_CONNECTIONS) {
       const pa = frame.landmarks[a];
       const pb = frame.landmarks[b];
@@ -203,10 +203,12 @@ export class HandTracker {
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#fff5d6';
-    for (const pt of frame.landmarks) {
+    // Highlight lit fingertip candles brightly
+    for (const tip of frame.fingertips) {
+      if (!tip.lit) continue;
+      ctx.fillStyle = '#fff5cc';
       ctx.beginPath();
-      ctx.arc((1 - pt.x) * width, pt.y * height, 2.2, 0, Math.PI * 2);
+      ctx.arc((1 - tip.x) * width, tip.y * height, 4.2, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -220,7 +222,7 @@ export class HandTracker {
       try {
         this.landmarker.close();
       } catch {
-        // Ignore close errors
+        // Ignore teardown errors
       }
       this.landmarker = null;
     }

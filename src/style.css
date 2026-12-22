@@ -489,8 +489,8 @@ body,
 #toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%) translateY(18px);
+  top: 18px;
+  transform: translateX(-50%) translateY(-14px);
   padding: 9px 18px;
   border-radius: 999px;
   background: rgba(15, 18, 32, 0.94);

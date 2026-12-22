@@ -1,6 +1,7 @@
 export interface PerformHudHandle {
   enter: (message: string, hasCamera: boolean) => void;
   updateCameraHint: (hasCamera: boolean) => void;
+  setFinaleMessageVisible: (visible: boolean) => void;
   exit: () => void;
   setGesture: (label: string) => void;
   toggleHint: () => void;
@@ -21,8 +22,8 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '✋ Lướt tranh · 🤏 Kéo dây / Xoáy hạt · ✊→✋ Bung múa 10.000 hạt sao · 1/2/3 đổi kiểu · Esc thoát'
-      : 'Kéo tranh bằng dây · Space: Bung múa 10.000 hạt sao (giữ chuột tạo xoáy) · ← → lướt · 1/2/3 đổi kiểu · Esc thoát';
+      ? '🕯️ 5 ngón tay = 5 ngọn nến · Vuốt ngang lật trang · 🤏 Cúi gần · ✊ Tắt nến · 1/2/3 đổi kiểu · Esc thoát'
+      : 'Rê chuột soi nến · Bấm hoặc kéo ngang lật trang · Space trang cuối Cây Thông · 1/2/3 đổi kiểu · Esc thoát';
   };
 
   const scheduleHideHint = (ms: number) => {
@@ -36,7 +37,7 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
   return {
     enter: (message, hasCamera) => {
       msgEl.textContent = message;
-      msgEl.classList.toggle('visible', Boolean(message));
+      msgEl.classList.remove('visible');
       setHintText(hasCamera);
       hintEl.classList.add('visible');
       hintShown = true;
@@ -44,6 +45,10 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
     },
     updateCameraHint: (hasCamera) => {
       setHintText(hasCamera);
+    },
+    setFinaleMessageVisible: (visible) => {
+      if (!msgEl.textContent) return;
+      msgEl.classList.toggle('visible', visible);
     },
     exit: () => {
       pill.classList.remove('visible');

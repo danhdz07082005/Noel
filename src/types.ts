@@ -12,7 +12,13 @@ export type CameraStatus =
   | 'unavailable'
   | 'error';
 
-export type ArtistPose = 'none' | 'open' | 'pinch' | 'fist';
+export type BookPose = 'none' | 'open' | 'pinch' | 'fist';
+
+export interface FingertipState {
+  x: number;
+  y: number;
+  lit: boolean;
+}
 
 export interface GiftConfig {
   images: string[];
@@ -29,10 +35,10 @@ export interface PaletteSpec {
   id: PaletteId;
   label: string;
   bg: string;
+  cover: string;
   primary: string;
   secondary: string;
-  paper: string;
-  polaroid: string;
+  parchment: string;
   snow: string;
 }
 
@@ -46,31 +52,33 @@ export interface QualitySpec {
   id: QualityTier;
   label: string;
   snowCount: number;
-  bokehCount: number;
+  treeParticles: number;
   pixelRatioCap: number;
+  useBloom: boolean;
   detectionFps: number;
 }
 
 export interface HandFrame {
-  pose: ArtistPose;
-  cursorX: number;
-  cursorY: number;
+  pose: BookPose;
   palmX: number;
   palmY: number;
+  fingertips: FingertipState[];
   landmarks: Array<{ x: number; y: number; z: number }>;
   timestampMs: number;
 }
 
-export interface ArtistControl {
-  pose: ArtistPose;
+export interface BookHandControl {
   active: boolean;
-  ndcX: number;
-  ndcY: number;
-  velX: number;
-  velY: number;
-  grabbing: boolean;
-  scrollDelta: number;
-  triggerRedraw: boolean;
+  pose: BookPose;
+  /** Mirrored NDC [-1..1] for palm */
+  palmNdcX: number;
+  palmNdcY: number;
+  /** 5 fingertip candle points in NDC [-1..1] */
+  candles: Array<{ x: number; y: number; lit: boolean }>;
+  /** -1 = prev page, 0 = none, +1 = next page */
+  flipDir: -1 | 0 | 1;
+  zoomClose: boolean;
+  candlesOut: boolean;
   label: string;
 }
 
@@ -85,50 +93,50 @@ export const ART_STYLES: Record<ArtStyle, ArtStyleSpec> = {
 export const PALETTES: Record<PaletteId, PaletteSpec> = {
   champagne: {
     id: 'champagne',
-    label: 'Vàng Noel',
-    bg: '#060812',
-    primary: '#f8dfa4',
-    secondary: '#d99648',
-    paper: '#1b1820',
-    polaroid: '#f5efe2',
-    snow: '#f8f1e1',
+    label: 'Vàng Đêm',
+    bg: '#060710',
+    cover: '#3d101b',
+    primary: '#ffd98a',
+    secondary: '#d49442',
+    parchment: '#f4ecd8',
+    snow: '#f8f2e4',
   },
   ice: {
     id: 'ice',
     label: 'Xanh Băng',
-    bg: '#040b16',
+    bg: '#040a14',
+    cover: '#122642',
     primary: '#a7e8ff',
-    secondary: '#4b9cd3',
-    paper: '#111b29',
-    polaroid: '#ebf4fa',
+    secondary: '#52a3db',
+    parchment: '#edf4f9',
     snow: '#e2f6ff',
   },
   ruby: {
     id: 'ruby',
     label: 'Đỏ Nhung',
-    bg: '#0e0509',
-    primary: '#ffa3b2',
-    secondary: '#d14362',
-    paper: '#211218',
-    polaroid: '#f9eff0',
+    bg: '#0d0407',
+    cover: '#521223',
+    primary: '#ffb0bc',
+    secondary: '#d64564',
+    parchment: '#f7ecee',
     snow: '#ffeff2',
   },
   nebula: {
     id: 'nebula',
-    label: 'Tím Đêm',
-    bg: '#080616',
-    primary: '#d0bdff',
-    secondary: '#62d4e8',
-    paper: '#171228',
-    polaroid: '#f1eef9',
+    label: 'Tím Sao',
+    bg: '#080515',
+    cover: '#241545',
+    primary: '#d4c0ff',
+    secondary: '#6ad4ea',
+    parchment: '#f1eef8',
     snow: '#f1ecff',
   },
 };
 
 export const QUALITY_PRESETS: Record<QualityTier, QualitySpec> = {
-  low: { id: 'low', label: 'Nhẹ', snowCount: 220, bokehCount: 24, pixelRatioCap: 1.0, detectionFps: 12 },
-  medium: { id: 'medium', label: 'Vừa', snowCount: 420, bokehCount: 38, pixelRatioCap: 1.5, detectionFps: 15 },
-  high: { id: 'high', label: 'Cao', snowCount: 680, bokehCount: 52, pixelRatioCap: 2.0, detectionFps: 20 },
+  low: { id: 'low', label: 'Nhẹ', snowCount: 180, treeParticles: 1400, pixelRatioCap: 1.0, useBloom: false, detectionFps: 12 },
+  medium: { id: 'medium', label: 'Vừa', snowCount: 340, treeParticles: 2400, pixelRatioCap: 1.5, useBloom: true, detectionFps: 15 },
+  high: { id: 'high', label: 'Cao', snowCount: 540, treeParticles: 3600, pixelRatioCap: 2.0, useBloom: true, detectionFps: 20 },
 };
 
 declare global {

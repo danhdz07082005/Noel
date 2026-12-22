@@ -64,7 +64,7 @@ export function mountCreatePanel(
   container.innerHTML = `
     <div class="panel-scroll">
       <div class="panel-header">
-        <div class="panel-title">Noel Atelier</div>
+        <div class="panel-title">Noel Book</div>
         <span class="panel-badge" id="photo-count-badge">${config.images.length}/${MAX_PHOTOS} ảnh</span>
       </div>
 

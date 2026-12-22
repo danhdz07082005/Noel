@@ -1,7 +1,7 @@
 import { createDefaultGiftConfig } from './config/defaultGift';
 import { AudioEngine } from './core/audioEngine';
 import { exportGiftHtml } from './core/giftExporter';
-import { GalleryScene } from './scene/galleryScene';
+import { BookScene } from './scene/bookScene';
 import './style.css';
 import { QUALITY_PRESETS, type AppMode, type ArtStyle, type GiftConfig, type HandFrame } from './types';
 import { mountCreatePanel } from './ui/createPanel';
@@ -25,9 +25,9 @@ const performEl = document.getElementById('perform-hud') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 const videoEl = document.getElementById('webcam-video') as HTMLVideoElement;
 
-const counterTag = document.createElement('div');
-counterTag.className = 'counter-tag';
-document.getElementById('app')?.appendChild(counterTag);
+const pageTag = document.createElement('div');
+pageTag.className = 'counter-tag';
+document.getElementById('app')?.appendChild(pageTag);
 
 let toastTimer: number | null = null;
 function showToast(msg: string, ms = 2800): void {
@@ -43,23 +43,27 @@ audio.setEnabled(config.audioEnabled);
 const fsm = new GestureFsm();
 const tracker = new HandTracker(videoEl, (status, detail) => {
   createPanel.setCameraStatus(status, detail);
-  if (mode === 'perform') {
-    hud.updateCameraHint(status === 'active');
-  }
+  if (mode === 'perform') hud.updateCameraHint(status === 'active');
   if (status === 'denied' || status === 'unavailable' || status === 'error') {
     if (detail) showToast(detail, 3400);
   }
 });
 
-const scene = new GalleryScene(canvas, {
-  onFocusChange: (index, total) => {
-    counterTag.textContent = `Ảnh ${index + 1} / ${total}`;
+const scene = new BookScene(canvas, {
+  onSpreadChange: (_spread, _total, label) => {
+    pageTag.textContent = label;
   },
-  onGrabStart: () => {
-    if (mode !== 'open') audio.playSparkle();
+  onFlipSound: () => {
+    if (mode !== 'open') audio.playPageFlip();
   },
-  onGrabRelease: () => {
-    if (mode !== 'open') audio.playSnapChime();
+  onFinaleChange: (active) => {
+    hud.setFinaleMessageVisible(active);
+    if (active && mode !== 'open') {
+      audio.playExplodeBurst();
+      audio.startRevealLoop();
+    } else {
+      audio.stopRevealLoop();
+    }
   },
 });
 
@@ -72,8 +76,7 @@ const createPanel = mountCreatePanel(createEl, config, {
     void scene.applyConfig(config, focusIndex);
   },
   onSelectPhoto: (index) => {
-    scene.focusCard(index, true);
-    audio.playSparkle();
+    scene.goToSpread(index + 1, true);
   },
   onStartPerform: () => {
     enterPerform();
@@ -113,6 +116,7 @@ const openOverlay = mountOpenOverlay(openLayer, isGiftOnly, {
   onCustomize: () => {
     void audio.unlock();
     setMode('create');
+    scene.goToSpread(1, false);
   },
 });
 
@@ -122,20 +126,21 @@ function setMode(next: AppMode): void {
     openOverlay.show();
     createPanel.hide();
     hud.exit();
-    counterTag.classList.add('hidden');
+    audio.stopRevealLoop();
+    pageTag.classList.add('hidden');
   } else if (next === 'create') {
     openOverlay.hide();
     createPanel.show();
     hud.exit();
     audio.stopRevealLoop();
-    counterTag.classList.remove('hidden');
+    pageTag.classList.remove('hidden');
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
     }
   } else {
     openOverlay.hide();
     createPanel.hide();
-    counterTag.classList.add('hidden');
+    pageTag.classList.remove('hidden');
     hud.enter(config.message, tracker.getStatus() === 'active');
   }
 }
@@ -149,9 +154,6 @@ async function toggleCamera(): Promise<boolean> {
   return tracker.start();
 }
 
-/**
- * Enters Perform mode IMMEDIATELY without blocking on camera / MediaPipe downloads.
- */
 function enterPerform(): void {
   void audio.unlock();
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -159,13 +161,14 @@ function enterPerform(): void {
   }
   fsm.reset();
   setMode('perform');
-  scene.replayDrawAndBurst();
+  // Start Perform on the mysterious closed velvet book (Act I)
+  scene.goToSpread(0, false);
 
   if (tracker.getStatus() === 'off') {
     void tracker.start().then((ok) => {
       if (ok && mode === 'perform') {
         hud.updateCameraHint(true);
-        showToast('Đã kết nối cử chỉ tay — giơ ngón trỏ hoặc chụm ngón!', 2600);
+        showToast('🕯️ Đã bật nến 5 đầu ngón tay — vuốt ngang để mở sách!', 2800);
       }
     });
   }
@@ -175,7 +178,6 @@ function switchStyle(style: ArtStyle): void {
   config.style = style;
   createPanel.syncConfig(config);
   void scene.applyConfig(config);
-  scene.replayDrawAndBurst();
   audio.playSparkle();
 }
 
@@ -186,21 +188,12 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'h' || e.key === 'H') {
     if (mode === 'perform') hud.toggleHint();
   } else if (e.key === 'ArrowLeft') {
-    scene.stepGallery(-1);
-    audio.playSparkle();
+    scene.stepSpread(-1);
   } else if (e.key === 'ArrowRight') {
-    scene.stepGallery(1);
-    audio.playSparkle();
+    scene.stepSpread(1);
   } else if (e.key === ' ') {
     e.preventDefault();
-    const dancing = scene.toggleStardustDance();
-    audio.playExplodeBurst();
-    if (dancing) {
-      audio.startRevealLoop();
-      showToast('✨ Bung 10.000 hạt sao! Rê tay/chuột để múa, giữ chuột tạo xoáy thiên hà', 3000);
-    } else {
-      audio.stopRevealLoop();
-    }
+    scene.toggleFinale();
   } else if (e.key === '1') {
     switchStyle('sketch');
   } else if (e.key === '2') {
@@ -213,19 +206,20 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => scene.resize());
 
 setMode('open');
-void scene.applyConfig(config, 0);
+void scene.applyConfig(config);
 
 let lastTime = performance.now();
 function tick(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
+  let handActive = false;
   try {
     if (tracker.getStatus() === 'active') {
       const spec = QUALITY_PRESETS[config.quality];
       const frame = tracker.detect(now, spec.detectionFps);
       if (frame) latestHandFrame = frame;
-      else if (now - (latestHandFrame?.timestampMs ?? 0) > 220) latestHandFrame = null;
+      else if (now - (latestHandFrame?.timestampMs ?? 0) > 240) latestHandFrame = null;
 
       if (mode === 'create') {
         const preview = createPanel.getPreviewCanvas();
@@ -233,19 +227,15 @@ function tick(now: number): void {
       }
 
       const ctrl = fsm.update(latestHandFrame, now);
+      handActive = ctrl.active;
       if (mode === 'perform') hud.setGesture(ctrl.label);
-      if (ctrl.triggerRedraw) {
-        audio.playExplodeBurst();
-        if (!scene.isDancing()) audio.startRevealLoop();
-        else audio.stopRevealLoop();
-      }
       scene.applyHandControl(ctrl);
     }
   } catch {
-    // Keep 3D render loop resilient even if a webcam frame throws
+    // Keep 3D render loop resilient
   }
 
-  scene.render(dt);
+  scene.render(dt, handActive);
   requestAnimationFrame(tick);
 }
 

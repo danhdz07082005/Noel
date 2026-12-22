@@ -1,17 +1,19 @@
-# 🎄 Noel Atelier — Phòng Tranh Đêm Đông Tương Tác 3D
+# 📖 Noel Book — Cuốn Sách Thắp Nến Giáng Sinh 3D
 
-Món quà nghệ thuật tương tác 3D **100% xử lý tại máy người dùng** (không backend, không upload ảnh). Tải tối đa **5 tấm ảnh** (chọn `Fill` hoặc `Fit` nguyên ảnh) treo lên **dây đèn Giáng sinh Polaroid** giữa nền bokeh tuyết rơi, biến hóa thành **Tranh Vẽ XDoG 2 pha**, **Pixel Art Bayer 4×4**, hoặc **Color ASCII** siêu nhẹ — điều khiển bằng **3 cử chỉ bàn tay chắc tay** hoặc chuột/phím.
+Món quà Giáng sinh 3D **100% xử lý tại máy người dùng** (không backend, không upload ảnh, không gắn chữ cứng). Tải tối đa **5 tấm ảnh** vào một **Cuốn Sách Cổ Tích Bìa Nhung Viền Vàng** — dùng chính **5 đầu ngón tay làm 5 ngọn nến thật** soi sáng trang giấy, vuốt tay lật từng trang cong mềm, và mở trang cuối để **Cây Thông Ánh Sáng 3D** nở bừng lên từ gáy sách!
 
-## Điểm nhấn nghệ thuật
-- **Tranh Vẽ Tay XDoG + Tự vẽ 2 pha (Mặc định):** Nét biên khuôn mặt mọc ra tự nhiên trước → màu nước ấm loang từ tâm khuôn mặt ra giấy kem.
-- **Pixel Art chuẩn Bayer 4×4 Dithering:** Chuyển sắc caro tinh tế, màu Noel ấm.
-- **Color ASCII (~35 dòng):** Vẽ sẵn 1 lần ra texture, 0% tốn GPU mỗi frame, giữ rõ mặt và màu gốc.
-- **Sân khấu Winter Atelier:** Dây đèn Giáng sinh 19 bóng ấm + khung Polaroid giấy kem + 40 đốm bokeh mờ + tuyết lượn hình số 8 dạt theo hướng tay vẫy.
-- **3 cử chỉ bàn tay trực giao:**
-  - `✋ Tay mở di chuyển` → Đốm sáng đom đóm + thổi dạt tuyết + lướt bộ tranh.
-  - `🤏 Chụm ngón cái + trỏ` → Sợi dây ánh sáng đàn hồi kéo tấm ảnh ra giữa, làm dây đèn võng theo & ảnh kế bên đung đưa nhẹ.
-  - `✊ → ✋ Nắm rồi xòe` → Bung tuyết & chạy lại màn tự vẽ 2 pha.
-- **Dự phòng chuột & phím:** Kéo trực tiếp lên tranh để kéo dây, `← →` lướt tranh, `1 / 2 / 3` đổi `Tranh Vẽ / Pixel Art / ASCII Màu`, `Space` vẽ lại, `H` gợi ý, `Esc` thoát.
+## Kịch bản 3 hồi
+1. **Hồi I — Đánh thức cuốn sách:** Cuốn sách bìa nhung đóng kín giữa đêm tuyết rơi, ánh sáng vàng ấm len theo gáy sách. Vuốt tay hoặc bấm vào sách để mở bìa.
+2. **Hồi II — Những trang ký ức sống:**
+   * **5 đầu ngón tay = 5 ngọn nến ấm** (`MediaPipe landmarks 4, 8, 12, 16, 20`) chiếu sáng thực sự lên mặt giấy & bức ảnh; nắm tay tắt nến, mở tay bừng sáng.
+   * **Lật trang cong 3D mượt bằng Vertex Shader** + âm thanh giấy sột soạt & chuông ngũ cung.
+   * **3 phong cách nghệ thuật giữ rõ khuôn mặt:** `Tranh Vẽ XDoG 2 pha`, `Pixel Art Bayer 4×4`, `ASCII Màu`.
+   * **Màu không gian tự chuyển mood** theo màu chủ đạo từng trang ảnh + tiểu cảnh pop-up giấy vàng bật đứng từ gáy sách.
+3. **Hồi III — Trang cuối (Cây Thông Ánh Sáng):** Cây thông xoắn ốc 3D bằng hạt mang chính màu từ các bức ảnh + ngôi sao đỉnh phát sáng bằng **Selective HDR `UnrealBloomPass`** (chỉ nến, sao và cây tỏa hào quang — khuôn mặt trong ảnh không bao giờ cháy!).
+
+## Điều khiển
+* **Bằng tay:** Giơ 1–5 ngón thắp 1–5 ngọn nến · Vuốt ngang lật trang · `🤏` Chụm ngón cúi gần ngắm ảnh · `✊` Tắt nến.
+* **Bằng chuột / phím:** Rê chuột soi nến · Bấm hoặc kéo ngang lật trang · `← →` lật trang · `Space` mở/đóng Cây Thông Ánh Sáng · `1/2/3` đổi phong cách · `H` gợi ý · `Esc` thoát.
 
 ## Chạy trên máy (không cần cài Rust)
 ```bash

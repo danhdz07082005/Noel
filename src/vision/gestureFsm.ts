@@ -1,57 +1,50 @@
-import type { ArtistControl, ArtistPose, HandFrame } from '../types';
+import type { BookHandControl, BookPose, HandFrame } from '../types';
 import { OneEuroFilter } from '../utils/math';
 
-const POSE_HOLD_MS = 110;
-const FIST_HOLD_MS = 220;
-
-const POSE_LABELS: Record<ArtistPose, string> = {
-  none: '',
-  open: '✋ Tay mở · Đom đóm & Lướt tranh',
-  pinch: '🤏 Chụm ngón · Kéo dây đàn hồi',
-  fist: '✊ Nắm tay · Thả để bung múa hạt sao',
-};
+const SWIPE_THRESHOLD = 0.16;
+const SWIPE_COOLDOWN_MS = 750;
+const POSE_HOLD_MS = 100;
 
 export class GestureFsm {
-  private candidatePose: ArtistPose = 'none';
+  private candidatePose: BookPose = 'none';
   private candidateSince = 0;
-  private stablePose: ArtistPose = 'none';
-  private prevNdcX: number | null = null;
-  private prevNdcY: number | null = null;
-  private prevPalmX: number | null = null;
-  private armedFist = false;
+  private stablePose: BookPose = 'none';
 
-  private readonly filterX = new OneEuroFilter(1.5, 0.2);
-  private readonly filterY = new OneEuroFilter(1.5, 0.2);
-  private readonly filterPalmX = new OneEuroFilter(1.2, 0.14);
+  private anchorX: number | null = null;
+  private lastSwipeMs = 0;
+
+  private readonly palmFilterX = new OneEuroFilter(1.4, 0.16);
+  private readonly palmFilterY = new OneEuroFilter(1.4, 0.16);
+  private readonly tipFilters = Array.from({ length: 5 }, () => ({
+    x: new OneEuroFilter(1.6, 0.22),
+    y: new OneEuroFilter(1.6, 0.22),
+  }));
 
   reset(): void {
     this.candidatePose = 'none';
     this.stablePose = 'none';
-    this.prevNdcX = null;
-    this.prevNdcY = null;
-    this.prevPalmX = null;
-    this.armedFist = false;
-    this.filterX.reset();
-    this.filterY.reset();
-    this.filterPalmX.reset();
+    this.anchorX = null;
+    this.palmFilterX.reset();
+    this.palmFilterY.reset();
+    for (const f of this.tipFilters) {
+      f.x.reset();
+      f.y.reset();
+    }
   }
 
-  update(frame: HandFrame | null, nowMs: number): ArtistControl {
+  update(frame: HandFrame | null, nowMs: number): BookHandControl {
     if (!frame) {
-      this.prevNdcX = null;
-      this.prevNdcY = null;
-      this.prevPalmX = null;
+      this.anchorX = null;
       this.stablePose = 'none';
       return {
-        pose: 'none',
         active: false,
-        ndcX: 0,
-        ndcY: 0,
-        velX: 0,
-        velY: 0,
-        grabbing: false,
-        scrollDelta: 0,
-        triggerRedraw: false,
+        pose: 'none',
+        palmNdcX: 0,
+        palmNdcY: 0,
+        candles: Array.from({ length: 5 }, () => ({ x: 0, y: 0, lit: false })),
+        flipDir: 0,
+        zoomClose: false,
+        candlesOut: false,
         label: '',
       };
     }
@@ -60,57 +53,61 @@ export class GestureFsm {
       this.candidatePose = frame.pose;
       this.candidateSince = nowMs;
     }
-    const holdReq = frame.pose === 'fist' ? FIST_HOLD_MS : POSE_HOLD_MS;
-    if (nowMs - this.candidateSince >= holdReq) {
+    if (nowMs - this.candidateSince >= POSE_HOLD_MS) {
       this.stablePose = frame.pose;
     }
 
-    const fx = this.filterX.filter(frame.cursorX, nowMs);
-    const fy = this.filterY.filter(frame.cursorY, nowMs);
-    const ndcX = (0.5 - fx) * 2;
-    const ndcY = (0.5 - fy) * 2;
+    const px = this.palmFilterX.filter(frame.palmX, nowMs);
+    const py = this.palmFilterY.filter(frame.palmY, nowMs);
+    const palmNdcX = (0.5 - px) * 2;
+    const palmNdcY = (0.5 - py) * 2;
 
-    const velX = this.prevNdcX !== null ? ndcX - this.prevNdcX : 0;
-    const velY = this.prevNdcY !== null ? ndcY - this.prevNdcY : 0;
-    this.prevNdcX = ndcX;
-    this.prevNdcY = ndcY;
+    const candles = frame.fingertips.map((tip, i) => {
+      const fx = this.tipFilters[i].x.filter(tip.x, nowMs);
+      const fy = this.tipFilters[i].y.filter(tip.y, nowMs);
+      return {
+        x: (0.5 - fx) * 2,
+        y: (0.5 - fy) * 2,
+        lit: this.stablePose !== 'fist' && tip.lit,
+      };
+    });
 
-    let scrollDelta = 0;
-    let triggerRedraw = false;
-
-    if (this.stablePose === 'fist') {
-      this.armedFist = true;
-      this.prevPalmX = null;
-    } else if (this.stablePose === 'open') {
-      if (this.armedFist) {
-        triggerRedraw = true;
-        this.armedFist = false;
-      }
-      const px = this.filterPalmX.filter(frame.palmX, nowMs);
-      if (this.prevPalmX !== null) {
-        const dx = px - this.prevPalmX;
-        // Deadzone avoids drifting when hovering still; sweeping glides smoothly.
-        if (Math.abs(dx) > 0.005) {
-          scrollDelta = dx * 5.4;
+    // Deliberate horizontal hand swipe flips pages cleanly with cooldown
+    let flipDir: -1 | 0 | 1 = 0;
+    if (this.stablePose === 'open') {
+      if (this.anchorX === null) {
+        this.anchorX = px;
+      } else if (nowMs - this.lastSwipeMs >= SWIPE_COOLDOWN_MS) {
+        const dx = px - this.anchorX;
+        if (Math.abs(dx) >= SWIPE_THRESHOLD) {
+          // Mirrored webcam: swiping hand right->left in air (dx > 0 in raw cam) flips to next page
+          flipDir = dx > 0 ? 1 : -1;
+          this.lastSwipeMs = nowMs;
+          this.anchorX = px;
         }
+      } else {
+        this.anchorX = px;
       }
-      this.prevPalmX = px;
     } else {
-      this.armedFist = false;
-      this.prevPalmX = null;
+      this.anchorX = null;
     }
 
+    const litCount = candles.filter((c) => c.lit).length;
+    let label = '';
+    if (this.stablePose === 'fist') label = '✊ Tắt nến';
+    else if (this.stablePose === 'pinch') label = '🤏 Cúi gần ngắm trang';
+    else if (litCount > 0) label = `🕯️ ${litCount} ngọn nến · Vuốt ngang lật trang`;
+
     return {
-      pose: this.stablePose,
       active: true,
-      ndcX,
-      ndcY,
-      velX,
-      velY,
-      grabbing: this.stablePose === 'pinch',
-      scrollDelta,
-      triggerRedraw,
-      label: POSE_LABELS[this.stablePose],
+      pose: this.stablePose,
+      palmNdcX,
+      palmNdcY,
+      candles,
+      flipDir,
+      zoomClose: this.stablePose === 'pinch',
+      candlesOut: this.stablePose === 'fist',
+      label,
     };
   }
 }
