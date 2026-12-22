@@ -212,7 +212,8 @@ export class HandTracker {
     if (this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
       ctx.save();
       ctx.scale(-1, 1);
-      ctx.globalAlpha = 0.55;
+      ctx.filter = 'brightness(1.28) contrast(1.08)';
+      ctx.globalAlpha = 0.94;
       ctx.drawImage(this.videoEl, -width, 0, width, height);
       ctx.restore();
     }

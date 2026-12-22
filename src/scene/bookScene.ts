@@ -571,9 +571,11 @@ export class BookScene {
   }
 
   private getStageLabel(stage: ShowStage): string {
+    const idx = this.magic.getSelectedPhotoIndex() + 1;
+    const total = Math.max(1, this.magic.getPhotoCount());
     if (stage === 'tree') return '🎄 Cây Thông Giáng Sinh · 🖐️ Xòe tay bung biển sao & ảnh';
-    if (stage === 'explode') return '✨ Biển Sao & Ký Ức · Đưa tay xoay vòng · 🤏 Chụm phóng to';
-    if (stage === 'photo') return '🖼️ Ký Ức Cận Cảnh · 🖐️ Xòe tay xem tiếp · ✊ Về Cây Thông';
+    if (stage === 'explode') return `✨ Biển Sao · Ảnh ${idx}/${total} · Nghiêng tay đổi ảnh · 🤏 Phóng to`;
+    if (stage === 'photo') return `🖼️ Ảnh ${idx}/${total} Cận Cảnh · Nghiêng tay đổi ảnh · ✊ Về Cây Thông`;
     if (stage === 'heart') return '❤️ Trái Tim Giáng Sinh 3D · ✊ Nắm tay về Cây Thông';
     return this.spreadIndex === 0
       ? '📖 Bìa sách · Chạm hoặc vuốt tay để mở'
@@ -617,6 +619,11 @@ export class BookScene {
 
   nudgeOrbit(delta: number): void {
     this.magic.nudgeOrbit(delta);
+    const stage = this.magic.getStage();
+    if (stage === 'explode' || stage === 'photo') {
+      this.callbacks.onFlipSound?.();
+      this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), this.getStageLabel(stage));
+    }
   }
 
   applyHandControl(ctrl: BookHandControl): void {
@@ -652,8 +659,15 @@ export class BookScene {
 
     const stage = this.magic.getStage();
 
-    // Direct 4-state hand magic (Tree / Explode + 5 Photos / Photo Zoom / Giant 3D Heart)
+    // Direct 4-state hand magic (Tree / Explode + Photos / Photo Zoom / Giant 3D Heart)
     if (stage !== 'book') {
+      // Wrist tilt left/right or swipe cleanly switches to next/prev photo in EXPLODE or PHOTO!
+      if (ctrl.flipDir !== 0 && (stage === 'explode' || stage === 'photo')) {
+        this.magic.stepPhoto(ctrl.flipDir);
+        this.callbacks.onFlipSound?.();
+        this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), this.getStageLabel(stage));
+      }
+
       if (ctrl.pose === 'heart' || ctrl.triggerSnapHearts) {
         if (stage !== 'heart') this.setShowStage('heart');
       } else if (ctrl.pose === 'fist') {

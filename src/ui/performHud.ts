@@ -16,9 +16,10 @@ export function mountPerformHud(
   container.innerHTML = `
     <div class="gesture-pill" id="gesture-pill"></div>
     <div class="perform-message" id="perform-message"></div>
+    <button type="button" class="pip-reopen hidden" id="pip-reopen" title="Hiện ô camera cử chỉ tay (phím C)">📷</button>
     <div class="pip-box hidden" id="pip-box">
       <canvas id="pip-canvas" width="184" height="116"></canvas>
-      <button type="button" class="pip-close" id="pip-close" title="Ẩn/hiện camera (phím C)">×</button>
+      <button type="button" class="pip-close" id="pip-close" title="Ẩn camera (phím C)">×</button>
     </div>
     <div class="perform-hint" id="perform-hint"></div>
   `;
@@ -27,16 +28,19 @@ export function mountPerformHud(
   const msgEl = container.querySelector('#perform-message') as HTMLElement;
   const hintEl = container.querySelector('#perform-hint') as HTMLElement;
   const pipBox = container.querySelector('#pip-box') as HTMLElement;
+  const pipReopen = container.querySelector('#pip-reopen') as HTMLElement;
   const pipCanvas = container.querySelector('#pip-canvas') as HTMLCanvasElement;
   let hintTimer: number | null = null;
   let hintShown = false;
+  let camAvailable = false;
 
   container.querySelector('#pip-close')?.addEventListener('click', onTogglePip);
+  pipReopen.addEventListener('click', onTogglePip);
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '✊ Cây Thông · 🖐️ Bung Biển Sao & Ảnh · 🤏 Phóng to ảnh · ❤️ Ghép 2 tay Trái Tim · B Sách · C Ô cam · Esc thoát'
-      : 'Space: Cây Thông ↔ Biển Sao ↔ Ảnh ↔ Trái Tim · P: Phóng ảnh · F: Trái Tim · ← → xoay · B: Sách · C: Ô cam · Esc thoát';
+      ? '✊ Cây Thông · 🖐️ Bung Ảnh (nghiêng tay đổi ảnh) · 🤏 Phóng to · ❤️ 2 tay Trái Tim · B Sách · C Ô cam · Esc'
+      : 'Space: Cây Thông ↔ Biển Sao ↔ Ảnh ↔ Trái Tim · ← → đổi ảnh · P: Phóng ảnh · F: Trái Tim · B: Sách · C: Ô cam · Esc';
   };
 
   const scheduleHideHint = (ms: number) => {
@@ -49,16 +53,23 @@ export function mountPerformHud(
 
   return {
     enter: (message, hasCamera, showPip) => {
+      camAvailable = hasCamera;
       msgEl.textContent = message;
       msgEl.classList.remove('visible');
       setHintText(hasCamera);
       hintEl.classList.add('visible');
       hintShown = true;
       pipBox.classList.toggle('hidden', !hasCamera || !showPip);
+      pipReopen.classList.toggle('hidden', !hasCamera || showPip);
       scheduleHideHint(16000);
     },
     updateCameraHint: (hasCamera) => {
+      camAvailable = hasCamera;
       setHintText(hasCamera);
+      if (!hasCamera) {
+        pipBox.classList.add('hidden');
+        pipReopen.classList.add('hidden');
+      }
     },
     setFinaleMessageVisible: (visible) => {
       if (!msgEl.textContent) return;
@@ -66,6 +77,7 @@ export function mountPerformHud(
     },
     setPipVisible: (visible) => {
       pipBox.classList.toggle('hidden', !visible);
+      pipReopen.classList.toggle('hidden', !camAvailable || visible);
     },
     getPipCanvas: () => pipCanvas,
     exit: () => {
@@ -73,6 +85,7 @@ export function mountPerformHud(
       msgEl.classList.remove('visible');
       hintEl.classList.remove('visible');
       pipBox.classList.add('hidden');
+      pipReopen.classList.add('hidden');
       if (hintTimer !== null) window.clearTimeout(hintTimer);
     },
     setGesture: (label) => {

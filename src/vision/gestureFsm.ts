@@ -1,8 +1,9 @@
 import type { BookHandControl, BookPose, HandFrame } from '../types';
 import { OneEuroFilter } from '../utils/math';
 
-const SWIPE_THRESHOLD = 0.16;
-const SWIPE_COOLDOWN_MS = 750;
+const SWIPE_THRESHOLD = 0.14;
+const SWIPE_COOLDOWN_MS = 650;
+const TILT_THRESHOLD = 0.34;
 const POSE_HOLD_MS = 100;
 const FIST_GATHER_MS = 380;
 const SNAP_COOLDOWN_MS = 650;
@@ -154,16 +155,28 @@ export class GestureFsm {
       this.snapClosedAtMs = 0;
     }
 
-    // 3. Horizontal open-hand swipe -> flip book / spin tree
+    // 3. Wrist tilt left/right OR horizontal swipe -> flip book / switch photo cleanly!
     let flipDir: -1 | 0 | 1 = 0;
-    if (this.stablePose === 'open' && !triggerExplode) {
-      if (this.anchorX === null) {
-        this.anchorX = px;
-      } else if (nowMs - this.lastSwipeMs >= SWIPE_COOLDOWN_MS) {
-        const dx = px - this.anchorX;
-        if (Math.abs(dx) >= SWIPE_THRESHOLD) {
-          flipDir = dx > 0 ? 1 : -1;
+    const wrist = frame.landmarks[0];
+    const midMcp = frame.landmarks[9];
+    const palmScale = wrist && midMcp ? Math.max(Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y), 0.001) : 1;
+    // Mirrored X: tilting hand to user's right gives positive tilt, left gives negative tilt
+    const handTilt = wrist && midMcp ? (wrist.x - midMcp.x) / palmScale : 0;
+
+    if ((this.stablePose === 'open' || this.stablePose === 'pinch') && !triggerExplode) {
+      if (nowMs - this.lastSwipeMs >= SWIPE_COOLDOWN_MS) {
+        if (Math.abs(handTilt) >= TILT_THRESHOLD) {
+          flipDir = handTilt > 0 ? 1 : -1;
           this.lastSwipeMs = nowMs;
+          this.anchorX = px;
+        } else if (this.anchorX !== null) {
+          const dx = px - this.anchorX;
+          if (Math.abs(dx) >= SWIPE_THRESHOLD) {
+            flipDir = dx > 0 ? -1 : 1;
+            this.lastSwipeMs = nowMs;
+            this.anchorX = px;
+          }
+        } else {
           this.anchorX = px;
         }
       } else {
@@ -178,7 +191,7 @@ export class GestureFsm {
     if (this.stablePose === 'heart' || triggerSnapHearts) label = '🫶 Trái Tim 3D Khổng Lồ!';
     else if (this.stablePose === 'fist') label = '✊ Cây Thông Giáng Sinh 3D';
     else if (this.stablePose === 'pinch') label = '🤏 Phóng to ảnh kỷ niệm';
-    else if (litCount > 0) label = '🖐️ Bung Biển Sao · Xoay vòng ảnh';
+    else if (litCount > 0) label = '🖐️ Bung Biển Sao · Nghiêng tay đổi ảnh';
 
     return {
       active: true,
