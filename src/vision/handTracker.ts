@@ -1,5 +1,5 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
-import type { CameraStatus, HandFrame, HandGesture } from '../types';
+import type { ArtistPose, CameraStatus, HandFrame } from '../types';
 
 const WASM_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
 const MODEL_CDN =
@@ -20,37 +20,58 @@ function dist2d(a: Landmark, b: Landmark): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function classifySingleHand(lm: Landmark[]): { gesture: HandGesture; pinchRatio: number } {
+function isExtended(lm: Landmark[], tip: number, pip: number): boolean {
+  return dist2d(lm[tip], lm[0]) > dist2d(lm[pip], lm[0]) * 1.12;
+}
+
+function classifyArtistPose(lm: Landmark[]): { pose: ArtistPose; cursorX: number; cursorY: number } {
   const palmScale = Math.max(dist2d(lm[0], lm[9]), 0.001);
   const pinchRatio = dist2d(lm[4], lm[8]) / palmScale;
 
-  let extendedCount = 0;
-  const fingerPairs: Array<[number, number]> = [
-    [8, 6], [12, 10], [16, 14], [20, 18],
-  ];
-  for (const [tip, pip] of fingerPairs) {
-    if (dist2d(lm[tip], lm[0]) > dist2d(lm[pip], lm[0]) * 1.12) {
-      extendedCount++;
-    }
+  const indexUp = isExtended(lm, 8, 6);
+  const middleUp = isExtended(lm, 12, 10);
+  const ringUp = isExtended(lm, 16, 14);
+  const pinkyUp = isExtended(lm, 20, 18);
+  const openCount = Number(indexUp) + Number(middleUp) + Number(ringUp) + Number(pinkyUp);
+
+  // Pinch: thumb + index close -> grab elastic string at pinch midpoint
+  if (pinchRatio < 0.4) {
+    return {
+      pose: 'pinch',
+      cursorX: (lm[4].x + lm[8].x) * 0.5,
+      cursorY: (lm[4].y + lm[8].y) * 0.5,
+    };
   }
 
-  if (extendedCount <= 1 && pinchRatio > 0.36) {
-    return { gesture: 'fist', pinchRatio };
+  // Point: index finger extended while others curled -> light brush
+  if (indexUp && !middleUp && !ringUp) {
+    return {
+      pose: 'point',
+      cursorX: lm[8].x,
+      cursorY: lm[8].y,
+    };
   }
-  if (pinchRatio < 0.36 && extendedCount >= 1) {
-    return { gesture: 'pinch', pinchRatio };
+
+  // Fist: all fingers curled -> hold then release to burst/re-sketch
+  if (openCount === 0) {
+    return { pose: 'fist', cursorX: lm[9].x, cursorY: lm[9].y };
   }
-  if (extendedCount >= 3) {
-    return { gesture: 'open', pinchRatio };
+
+  // Open palm: glide gallery left/right
+  if (openCount >= 3) {
+    return { pose: 'open', cursorX: lm[9].x, cursorY: lm[9].y };
   }
-  return { gesture: 'none', pinchRatio };
+
+  return { pose: 'none', cursorX: lm[8].x, cursorY: lm[8].y };
 }
 
 export class HandTracker {
   private landmarker: HandLandmarker | null = null;
   private stream: MediaStream | null = null;
   private lastDetectMs = 0;
+  private lastVideoTs = 0;
   private status: CameraStatus = 'off';
+  private startPromise: Promise<boolean> | null = null;
   private onStatusChange?: (status: CameraStatus, detail?: string) => void;
 
   constructor(
@@ -69,9 +90,18 @@ export class HandTracker {
     this.onStatusChange?.(status, detail);
   }
 
-  async start(allowTwoHands: boolean): Promise<boolean> {
+  start(): Promise<boolean> {
+    if (this.status === 'active') return Promise.resolve(true);
+    if (this.startPromise) return this.startPromise;
+    this.startPromise = this.startInternal().finally(() => {
+      this.startPromise = null;
+    });
+    return this.startPromise;
+  }
+
+  private async startInternal(): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
-      this.setStatus('unavailable', 'Thiết bị không hỗ trợ webcam — dùng chuột/phím.');
+      this.setStatus('unavailable', 'Không có webcam — kéo bằng chuột/phím.');
       return false;
     }
 
@@ -86,68 +116,71 @@ export class HandTracker {
     } catch (err) {
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        this.setStatus('denied', 'Bạn đã từ chối camera — điều khiển bằng chuột/phím.');
+        this.setStatus('denied', 'Đã từ chối camera — điều khiển bằng chuột/phím.');
       } else {
         this.setStatus('unavailable', 'Không tìm thấy camera — điều khiển bằng chuột/phím.');
       }
       return false;
     }
 
-    this.setStatus('loading', 'Đang tải mô hình cử chỉ tay...');
+    this.setStatus('loading', 'Đang tải mô hình nhận diện tay...');
     try {
       const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
       this.landmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: MODEL_CDN },
         runningMode: 'VIDEO',
-        numHands: allowTwoHands ? 2 : 1,
-        minHandDetectionConfidence: 0.65,
-        minHandPresenceConfidence: 0.65,
-        minTrackingConfidence: 0.6,
+        numHands: 1,
+        minHandDetectionConfidence: 0.62,
+        minHandPresenceConfidence: 0.62,
+        minTrackingConfidence: 0.58,
       });
+      this.lastVideoTs = 0;
       this.setStatus('active', 'Camera sẵn sàng');
       return true;
     } catch {
       this.stop();
-      this.setStatus('error', 'Không tải được mô hình cử chỉ (cần mạng) — dùng chuột/phím.');
+      this.setStatus('error', 'Không tải được mô hình tay (cần mạng) — dùng chuột/phím.');
       return false;
     }
   }
 
-  detect(nowMs: number, maxFps: number, allowTwoHands: boolean): HandFrame | null {
-    if (this.status !== 'active' || !this.landmarker || this.videoEl.readyState < 2) {
+  detect(nowMs: number, maxFps: number): HandFrame | null {
+    if (
+      this.status !== 'active' ||
+      !this.landmarker ||
+      document.hidden ||
+      this.videoEl.readyState < 2 ||
+      this.videoEl.videoWidth === 0 ||
+      this.videoEl.videoHeight === 0
+    ) {
       return null;
     }
+
     const minInterval = 1000 / Math.max(maxFps, 1);
     if (nowMs - this.lastDetectMs < minInterval) return null;
     this.lastDetectMs = nowMs;
 
-    const result = this.landmarker.detectForVideo(this.videoEl, nowMs);
-    if (!result.landmarks || result.landmarks.length === 0) return null;
+    // Guarantee strictly monotonic timestamp required by MediaPipe VIDEO mode.
+    const ts = Math.max(Math.floor(nowMs), this.lastVideoTs + 1);
+    this.lastVideoTs = ts;
 
-    const primary = result.landmarks[0];
-    const { gesture: g1, pinchRatio } = classifySingleHand(primary);
-    let gesture = g1;
-    let twoHandDist = 0;
-
-    if (allowTwoHands && result.landmarks.length >= 2) {
-      const secondary = result.landmarks[1];
-      twoHandDist = dist2d(primary[9], secondary[9]);
-      if (twoHandDist > 0.42) {
-        gesture = 'spread';
-      }
+    try {
+      const result = this.landmarker.detectForVideo(this.videoEl, ts);
+      if (!result.landmarks || result.landmarks.length === 0) return null;
+      const lm = result.landmarks[0];
+      const { pose, cursorX, cursorY } = classifyArtistPose(lm);
+      return {
+        pose,
+        cursorX,
+        cursorY,
+        palmX: lm[9].x,
+        palmY: lm[9].y,
+        landmarks: lm,
+        timestampMs: nowMs,
+      };
+    } catch {
+      return null;
     }
-
-    return {
-      handCount: result.landmarks.length,
-      gesture,
-      palmX: primary[9].x,
-      palmY: primary[9].y,
-      pinchDist: pinchRatio,
-      twoHandDist,
-      landmarks: primary,
-      confidence: result.handedness?.[0]?.[0]?.score ?? 0.8,
-      timestampMs: nowMs,
-    };
   }
 
   drawPreview(canvas: HTMLCanvasElement, frame: HandFrame | null): void {
@@ -156,7 +189,7 @@ export class HandTracker {
     const { width, height } = canvas;
     ctx.clearRect(0, 0, width, height);
 
-    if (this.videoEl.readyState >= 2) {
+    if (this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
       ctx.save();
       ctx.scale(-1, 1);
       ctx.globalAlpha = 0.55;
@@ -166,7 +199,7 @@ export class HandTracker {
 
     if (!frame || frame.landmarks.length === 0) return;
 
-    ctx.strokeStyle = 'rgba(248, 223, 164, 0.82)';
+    ctx.strokeStyle = 'rgba(248, 223, 164, 0.85)';
     ctx.lineWidth = 1.6;
     for (const [a, b] of HAND_CONNECTIONS) {
       const pa = frame.landmarks[a];
@@ -180,7 +213,7 @@ export class HandTracker {
     ctx.fillStyle = '#fff5d6';
     for (const pt of frame.landmarks) {
       ctx.beginPath();
-      ctx.arc((1 - pt.x) * width, pt.y * height, 2.3, 0, Math.PI * 2);
+      ctx.arc((1 - pt.x) * width, pt.y * height, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -191,7 +224,11 @@ export class HandTracker {
       this.stream = null;
     }
     if (this.landmarker) {
-      this.landmarker.close();
+      try {
+        this.landmarker.close();
+      } catch {
+        // Ignore close errors during teardown
+      }
       this.landmarker = null;
     }
     this.videoEl.srcObject = null;

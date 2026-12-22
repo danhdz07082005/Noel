@@ -1,10 +1,9 @@
 import { createDefaultGiftConfig } from './config/defaultGift';
 import { AudioEngine } from './core/audioEngine';
 import { exportGiftHtml } from './core/giftExporter';
-import { OrbScene } from './scene/orbScene';
+import { GalleryScene } from './scene/galleryScene';
 import './style.css';
-import type { AppMode, GiftConfig, HandFrame } from './types';
-import { QUALITY_PRESETS } from './types';
+import { QUALITY_PRESETS, type AppMode, type ArtStyle, type GiftConfig, type HandFrame } from './types';
 import { mountCreatePanel } from './ui/createPanel';
 import { mountOpenOverlay } from './ui/openOverlay';
 import { mountPerformHud } from './ui/performHud';
@@ -13,10 +12,11 @@ import { HandTracker } from './vision/handTracker';
 
 const injectedGift = window.__NOEL_GIFT_DATA__ ?? null;
 const isGiftOnly = Boolean(injectedGift);
-let config: GiftConfig = injectedGift ? { ...createDefaultGiftConfig(), ...injectedGift } : createDefaultGiftConfig();
+let config: GiftConfig = injectedGift
+  ? { ...createDefaultGiftConfig(), ...injectedGift }
+  : createDefaultGiftConfig();
 let mode: AppMode = 'open';
 let latestHandFrame: HandFrame | null = null;
-let prevFsmState = 'idle';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
 const openLayer = document.getElementById('open-layer') as HTMLElement;
@@ -25,9 +25,9 @@ const performEl = document.getElementById('perform-hud') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 const videoEl = document.getElementById('webcam-video') as HTMLVideoElement;
 
-const angleTag = document.createElement('div');
-angleTag.className = 'angle-tag';
-document.getElementById('app')?.appendChild(angleTag);
+const counterTag = document.createElement('div');
+counterTag.className = 'counter-tag';
+document.getElementById('app')?.appendChild(counterTag);
 
 let toastTimer: number | null = null;
 function showToast(msg: string, ms = 2800): void {
@@ -43,37 +43,40 @@ audio.setEnabled(config.audioEnabled);
 const fsm = new GestureFsm();
 const tracker = new HandTracker(videoEl, (status, detail) => {
   createPanel.setCameraStatus(status, detail);
+  if (mode === 'perform') {
+    hud.updateCameraHint(status === 'active');
+  }
   if (status === 'denied' || status === 'unavailable' || status === 'error') {
-    if (detail) showToast(detail, 3600);
+    if (detail) showToast(detail, 3400);
   }
 });
 
-const scene = new OrbScene(canvas, {
-  onSnap: () => {
+const scene = new GalleryScene(canvas, {
+  onFocusChange: (index, total) => {
+    counterTag.textContent = `Ảnh ${index + 1} / ${total}`;
+  },
+  onGrabStart: () => {
+    if (mode !== 'open') audio.playSparkle();
+  },
+  onGrabRelease: () => {
     if (mode !== 'open') audio.playSnapChime();
-  },
-  onAutoDowngrade: () => {
-    if (config.quality === 'low') return;
-    config.quality = 'low';
-    createPanel.syncConfig(config);
-    void scene.applyConfig(config);
-    showToast('Đã tự chuyển sang chế độ mượt (Thấp).');
-  },
-  onAngleChange: (deg, snapped) => {
-    angleTag.textContent = `${deg}°${snapped ? ' · Đã khóa nét' : ''}`;
   },
 });
 
 const hud = mountPerformHud(performEl);
 
 const createPanel = mountCreatePanel(createEl, config, {
-  onConfigChange: (next) => {
+  onConfigChange: (next, focusIndex) => {
     config = next;
     audio.setEnabled(config.audioEnabled);
-    void scene.applyConfig(config);
+    void scene.applyConfig(config, focusIndex);
+  },
+  onSelectPhoto: (index) => {
+    scene.focusCard(index, true);
+    audio.playSparkle();
   },
   onStartPerform: () => {
-    void enterPerform();
+    enterPerform();
   },
   onToggleCamera: () => {
     void toggleCamera();
@@ -84,32 +87,32 @@ const createPanel = mountCreatePanel(createEl, config, {
         await exportGiftHtml(config);
         showToast('Đã xuất hộp quà noel-orb-gift.html!');
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Không xuất được file .html.', 3800);
+        showToast(err instanceof Error ? err.message : 'Không xuất được file .html.', 3600);
       }
     })();
   },
   onResetDemo: () => {
-    config = { ...createDefaultGiftConfig(), palette: config.palette, quality: config.quality };
+    config = {
+      ...createDefaultGiftConfig(),
+      style: config.style,
+      palette: config.palette,
+      quality: config.quality,
+    };
     createPanel.syncConfig(config);
-    void scene.applyConfig(config);
-    showToast('Đã nạp lại cặp ảnh mẫu.');
+    void scene.applyConfig(config, 0);
+    showToast('Đã nạp lại bộ ảnh mẫu.');
   },
-  onError: (msg) => showToast(msg, 3400),
+  onError: (msg) => showToast(msg, 3200),
 });
 
 const openOverlay = mountOpenOverlay(openLayer, isGiftOnly, {
   onOpenGift: () => {
-    void (async () => {
-      await audio.unlock();
-      audio.playSparkle();
-      await enterPerform();
-    })();
+    void audio.unlock().then(() => audio.playSparkle());
+    enterPerform();
   },
   onCustomize: () => {
-    void (async () => {
-      await audio.unlock();
-      setMode('create');
-    })();
+    void audio.unlock();
+    setMode('create');
   },
 });
 
@@ -119,20 +122,19 @@ function setMode(next: AppMode): void {
     openOverlay.show();
     createPanel.hide();
     hud.exit();
-    angleTag.classList.add('hidden');
+    counterTag.classList.add('hidden');
   } else if (next === 'create') {
     openOverlay.hide();
     createPanel.show();
     hud.exit();
-    audio.stopRevealLoop();
-    angleTag.classList.remove('hidden');
+    counterTag.classList.remove('hidden');
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
     }
   } else {
     openOverlay.hide();
     createPanel.hide();
-    angleTag.classList.add('hidden');
+    counterTag.classList.add('hidden');
     hud.enter(config.message, tracker.getStatus() === 'active');
   }
 }
@@ -143,24 +145,39 @@ async function toggleCamera(): Promise<boolean> {
     fsm.reset();
     return false;
   }
-  const allowTwo = config.twoHandEnabled && QUALITY_PRESETS[config.quality].allowTwoHands;
-  return tracker.start(allowTwo);
+  return tracker.start();
 }
 
-async function enterPerform(): Promise<void> {
-  await audio.unlock();
+/**
+ * Enters Perform mode IMMEDIATELY without blocking on camera / MediaPipe downloads.
+ */
+function enterPerform(): void {
+  void audio.unlock();
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
     void document.documentElement.requestFullscreen().catch(() => undefined);
   }
-  if (tracker.getStatus() === 'off') {
-    const allowTwo = config.twoHandEnabled && QUALITY_PRESETS[config.quality].allowTwoHands;
-    await tracker.start(allowTwo);
-  }
   fsm.reset();
   setMode('perform');
+  scene.replayDrawAndBurst();
+
+  if (tracker.getStatus() === 'off') {
+    void tracker.start().then((ok) => {
+      if (ok && mode === 'perform') {
+        hud.updateCameraHint(true);
+        showToast('Đã kết nối cử chỉ tay — giơ ngón trỏ hoặc chụm ngón!', 2600);
+      }
+    });
+  }
 }
 
-// Keyboard fallback & shortcuts (always available)
+function switchStyle(style: ArtStyle): void {
+  config.style = style;
+  createPanel.syncConfig(config);
+  void scene.applyConfig(config);
+  scene.replayDrawAndBurst();
+  audio.playSparkle();
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (e.key === 'Escape') {
@@ -168,67 +185,56 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'h' || e.key === 'H') {
     if (mode === 'perform') hud.toggleHint();
   } else if (e.key === 'ArrowLeft') {
-    scene.nudgeOrbit(0.24);
+    scene.stepGallery(-1);
+    audio.playSparkle();
   } else if (e.key === 'ArrowRight') {
-    scene.nudgeOrbit(-0.24);
+    scene.stepGallery(1);
+    audio.playSparkle();
   } else if (e.key === ' ') {
     e.preventDefault();
-    scene.triggerBurstDemo();
+    scene.replayDrawAndBurst();
     audio.playExplodeBurst();
-  } else if (e.key === 'r' || e.key === 'R') {
-    scene.resetView();
-    audio.playSparkle();
+  } else if (e.key === '1') {
+    switchStyle('sketch');
+  } else if (e.key === '2') {
+    switchStyle('painterly');
+  } else if (e.key === '3') {
+    switchStyle('pixel');
   }
 });
 
 window.addEventListener('resize', () => scene.resize());
 
-// Start in Open mode so user gesture unlocks Web Audio cleanly
 setMode('open');
-void scene.applyConfig(config);
+void scene.applyConfig(config, 0);
 
 let lastTime = performance.now();
 function tick(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
-  const spec = QUALITY_PRESETS[config.quality];
-  const allowTwo = config.twoHandEnabled && spec.allowTwoHands;
+  try {
+    if (tracker.getStatus() === 'active') {
+      const spec = QUALITY_PRESETS[config.quality];
+      const frame = tracker.detect(now, spec.detectionFps);
+      if (frame) latestHandFrame = frame;
+      else if (now - (latestHandFrame?.timestampMs ?? 0) > 220) latestHandFrame = null;
 
-  if (tracker.getStatus() === 'active') {
-    const frame = tracker.detect(now, spec.detectionFps, allowTwo);
-    if (frame) latestHandFrame = frame;
-    else if (now - (latestHandFrame?.timestampMs ?? 0) > 220) latestHandFrame = null;
+      if (mode === 'create') {
+        const preview = createPanel.getPreviewCanvas();
+        if (preview) tracker.drawPreview(preview, latestHandFrame);
+      }
 
-    if (mode === 'create') {
-      const preview = createPanel.getPreviewCanvas();
-      if (preview) tracker.drawPreview(preview, latestHandFrame);
+      const ctrl = fsm.update(latestHandFrame, now);
+      if (mode === 'perform') hud.setGesture(ctrl.label);
+      if (ctrl.triggerRedraw) audio.playExplodeBurst();
+      scene.applyHandControl(ctrl);
     }
-
-    const out = fsm.update(latestHandFrame, now);
-    if (mode === 'perform') {
-      hud.setGesture(out.gestureLabel);
-      hud.setRevealVisible(out.revealActive || out.state === 'snapped');
-      if (out.state === 'explode' && prevFsmState !== 'explode') audio.playExplodeBurst();
-      if (out.state === 'reveal' && prevFsmState !== 'reveal') audio.startRevealLoop();
-      if (out.state !== 'reveal' && prevFsmState === 'reveal') audio.stopRevealLoop();
-      prevFsmState = out.state;
-    }
-
-    scene.applyExternalControl(
-      out.deltaYaw,
-      out.deltaPitch,
-      out.targetZoom,
-      out.explodeFactor,
-      out.chargeFactor,
-      out.revealActive,
-      out.handWorldX,
-      out.handWorldY,
-      out.handActive,
-    );
+  } catch {
+    // Keep 3D render loop resilient even if a webcam frame throws
   }
 
-  scene.render(dt, now);
+  scene.render(dt);
   requestAnimationFrame(tick);
 }
 

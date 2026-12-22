@@ -1,153 +1,101 @@
-import type { FsmState, GestureOutput, HandFrame, HandGesture } from '../types';
-import { OneEuroFilter, clamp } from '../utils/math';
+import type { ArtistControl, ArtistPose, HandFrame } from '../types';
+import { OneEuroFilter } from '../utils/math';
 
-const HOLD_MS = 280;
-const LOST_TIMEOUT_MS = 3000;
-const EXPLODE_DURATION_MS = 1650;
+const POSE_HOLD_MS = 120;
+const FIST_HOLD_MS = 220;
 
-const GESTURE_LABELS: Record<HandGesture, string> = {
+const POSE_LABELS: Record<ArtistPose, string> = {
   none: '',
-  open: 'Bàn tay mở · Xoay',
-  fist: 'Nắm tay · Gom năng lượng',
-  pinch: 'Chụm ngón · Zoom',
-  spread: 'Hai tay · Mở lớp bí mật',
+  point: '☝️ Ngón trỏ · Cọ ánh sáng',
+  pinch: '🤏 Chụm ngón · Kéo sợi dây',
+  open: '✋ Xòe tay · Lướt bộ ảnh',
+  fist: '✊ Nắm tay · Thả để vẽ lại',
 };
 
 export class GestureFsm {
-  private state: FsmState = 'idle';
-  private candidateGesture: HandGesture = 'none';
+  private candidatePose: ArtistPose = 'none';
   private candidateSince = 0;
-  private stableGesture: HandGesture = 'none';
-  private lastSeenMs = 0;
-  private explodeStartedMs = 0;
+  private stablePose: ArtistPose = 'none';
   private prevPalmX: number | null = null;
-  private prevPalmY: number | null = null;
-  private basePinchDist: number | null = null;
-  private chargeFactor = 0;
-  private explodeFactor = 0;
-  private targetZoom = 1;
+  private armedFist = false;
 
-  private readonly filterX = new OneEuroFilter(1.1, 0.12);
-  private readonly filterY = new OneEuroFilter(1.1, 0.12);
-  private readonly filterPinch = new OneEuroFilter(1.0, 0.06);
+  private readonly filterX = new OneEuroFilter(1.5, 0.2);
+  private readonly filterY = new OneEuroFilter(1.5, 0.2);
+  private readonly filterPalmX = new OneEuroFilter(1.2, 0.14);
 
   reset(): void {
-    this.state = 'idle';
-    this.candidateGesture = 'none';
-    this.stableGesture = 'none';
+    this.candidatePose = 'none';
+    this.stablePose = 'none';
     this.prevPalmX = null;
-    this.prevPalmY = null;
-    this.basePinchDist = null;
-    this.chargeFactor = 0;
-    this.explodeFactor = 0;
-    this.targetZoom = 1;
+    this.armedFist = false;
     this.filterX.reset();
     this.filterY.reset();
-    this.filterPinch.reset();
+    this.filterPalmX.reset();
   }
 
-  private updateStableGesture(gesture: HandGesture, nowMs: number): HandGesture {
-    if (gesture !== this.candidateGesture) {
-      this.candidateGesture = gesture;
+  update(frame: HandFrame | null, nowMs: number): ArtistControl {
+    if (!frame) {
+      this.prevPalmX = null;
+      this.stablePose = 'none';
+      return {
+        pose: 'none',
+        active: false,
+        ndcX: 0,
+        ndcY: 0,
+        grabbing: false,
+        painting: false,
+        scrollDelta: 0,
+        triggerRedraw: false,
+        label: '',
+      };
+    }
+
+    if (frame.pose !== this.candidatePose) {
+      this.candidatePose = frame.pose;
       this.candidateSince = nowMs;
     }
-    if (nowMs - this.candidateSince >= HOLD_MS) {
-      this.stableGesture = gesture;
+    const holdReq = frame.pose === 'fist' ? FIST_HOLD_MS : POSE_HOLD_MS;
+    if (nowMs - this.candidateSince >= holdReq) {
+      this.stablePose = frame.pose;
     }
-    return this.stableGesture;
-  }
 
-  update(frame: HandFrame | null, nowMs: number): GestureOutput {
-    let deltaYaw = 0;
-    let deltaPitch = 0;
-    let handActive = false;
-    let handWorldX = 0;
-    let handWorldY = 0;
+    const fx = this.filterX.filter(frame.cursorX, nowMs);
+    const fy = this.filterY.filter(frame.cursorY, nowMs);
+    const ndcX = (0.5 - fx) * 2;
+    const ndcY = (0.5 - fy) * 2;
 
-    if (!frame || frame.handCount === 0) {
-      if (this.state !== 'idle' && nowMs - this.lastSeenMs > LOST_TIMEOUT_MS) {
-        this.state = 'idle';
-        this.stableGesture = 'none';
-        this.prevPalmX = null;
-        this.prevPalmY = null;
-        this.basePinchDist = null;
+    let scrollDelta = 0;
+    let triggerRedraw = false;
+
+    if (this.stablePose === 'fist') {
+      this.armedFist = true;
+      this.prevPalmX = null;
+    } else if (this.stablePose === 'open') {
+      if (this.armedFist) {
+        triggerRedraw = true;
+        this.armedFist = false;
       }
+      const px = this.filterPalmX.filter(frame.palmX, nowMs);
+      if (this.prevPalmX !== null) {
+        // Mirrored webcam: moving hand right glides gallery cleanly.
+        scrollDelta = (px - this.prevPalmX) * 5.2;
+      }
+      this.prevPalmX = px;
     } else {
-      handActive = true;
-      this.lastSeenMs = nowMs;
-
-      const fx = this.filterX.filter(frame.palmX, nowMs);
-      const fy = this.filterY.filter(frame.palmY, nowMs);
-      // Convert mirrored webcam [0..1] coordinates into NDC [-1..1]
-      handWorldX = (0.5 - fx) * 2;
-      handWorldY = (0.5 - fy) * 2;
-
-      const prevStable = this.stableGesture;
-      const gesture = this.updateStableGesture(frame.gesture, nowMs);
-
-      if (gesture === 'spread') {
-        this.state = 'reveal';
-      } else if (gesture === 'fist') {
-        this.state = 'charge';
-        this.prevPalmX = null;
-        this.prevPalmY = null;
-        this.basePinchDist = null;
-      } else if (prevStable === 'fist' && gesture === 'open' && this.state === 'charge') {
-        this.state = 'explode';
-        this.explodeStartedMs = nowMs;
-      } else if (gesture === 'pinch') {
-        this.state = 'zoom';
-        const fp = this.filterPinch.filter(frame.pinchDist, nowMs);
-        if (this.basePinchDist === null) this.basePinchDist = fp;
-        const delta = (fp - this.basePinchDist) * 2.2;
-        this.targetZoom = clamp(1.12 - delta, 0.72, 1.55);
-        this.prevPalmX = null;
-        this.prevPalmY = null;
-      } else if (gesture === 'open' && this.state !== 'explode') {
-        this.state = 'orbit';
-        this.basePinchDist = null;
-        if (this.prevPalmX !== null && this.prevPalmY !== null) {
-          deltaYaw = -(fx - this.prevPalmX) * 5.2;
-          deltaPitch = (fy - this.prevPalmY) * 2.2;
-        }
-        this.prevPalmX = fx;
-        this.prevPalmY = fy;
-      }
-    }
-
-    // Smooth energy states
-    if (this.state === 'explode') {
-      const elapsed = nowMs - this.explodeStartedMs;
-      const p = clamp(elapsed / EXPLODE_DURATION_MS, 0, 1);
-      // Fast burst out, graceful reassembly back to 0
-      this.explodeFactor = p < 0.3 ? Math.sin((p / 0.3) * (Math.PI / 2)) : Math.pow(1 - (p - 0.3) / 0.7, 1.6);
-      this.chargeFactor *= 0.85;
-      if (p >= 1) {
-        this.state = handActive ? 'orbit' : 'idle';
-        this.explodeFactor = 0;
-      }
-    } else {
-      this.explodeFactor *= 0.88;
-      const targetCharge = this.state === 'charge' ? 1 : 0;
-      this.chargeFactor += (targetCharge - this.chargeFactor) * 0.14;
-    }
-
-    if (this.state !== 'zoom') {
-      this.targetZoom += (1 - this.targetZoom) * 0.04;
+      this.armedFist = false;
+      this.prevPalmX = null;
     }
 
     return {
-      state: this.state,
-      deltaYaw,
-      deltaPitch,
-      targetZoom: this.targetZoom,
-      explodeFactor: this.explodeFactor,
-      chargeFactor: this.chargeFactor,
-      revealActive: this.state === 'reveal',
-      handWorldX,
-      handWorldY,
-      handActive,
-      gestureLabel: GESTURE_LABELS[this.stableGesture],
+      pose: this.stablePose,
+      active: true,
+      ndcX,
+      ndcY,
+      grabbing: this.stablePose === 'pinch',
+      painting: this.stablePose === 'point',
+      scrollDelta,
+      triggerRedraw,
+      label: POSE_LABELS[this.stablePose],
     };
   }
 }

@@ -1,15 +1,7 @@
 export type QualityTier = 'low' | 'medium' | 'high';
 export type PaletteId = 'champagne' | 'ice' | 'ruby' | 'nebula';
+export type ArtStyle = 'sketch' | 'painterly' | 'pixel';
 export type AppMode = 'open' | 'create' | 'perform';
-
-export type FsmState =
-  | 'idle'
-  | 'orbit'
-  | 'snapped'
-  | 'charge'
-  | 'explode'
-  | 'zoom'
-  | 'reveal';
 
 export type CameraStatus =
   | 'off'
@@ -19,20 +11,16 @@ export type CameraStatus =
   | 'unavailable'
   | 'error';
 
-export type HandGesture = 'none' | 'open' | 'fist' | 'pinch' | 'spread';
+export type ArtistPose = 'none' | 'point' | 'pinch' | 'open' | 'fist';
 
 export interface GiftConfig {
-  image1DataUrl: string;
-  image2DataUrl: string;
+  images: string[];
+  style: ArtStyle;
   palette: PaletteId;
   message: string;
-  contrast: number;
-  vignette: number;
+  strokeStrength: number;
   quality: QualityTier;
-  twoHandEnabled: boolean;
   audioEnabled: boolean;
-  snapEnterDeg: number;
-  snapExitDeg: number;
 }
 
 export interface PaletteSpec {
@@ -41,59 +29,65 @@ export interface PaletteSpec {
   bg: string;
   primary: string;
   secondary: string;
-  accent: string;
-  thread: string;
+  paper: string;
   snow: string;
+}
+
+export interface ArtStyleSpec {
+  id: ArtStyle;
+  label: string;
+  code: number;
 }
 
 export interface QualitySpec {
   id: QualityTier;
   label: string;
-  particles: number;
-  shellRings: number;
-  shellPointsPerRing: number;
   snowCount: number;
   pixelRatioCap: number;
-  allowTwoHands: boolean;
   detectionFps: number;
 }
 
 export interface HandFrame {
-  handCount: number;
-  gesture: HandGesture;
+  pose: ArtistPose;
+  /** Mirrored normalized coordinates [0..1] for fingertip / pinch midpoint */
+  cursorX: number;
+  cursorY: number;
   palmX: number;
   palmY: number;
-  pinchDist: number;
-  twoHandDist: number;
   landmarks: Array<{ x: number; y: number; z: number }>;
-  confidence: number;
   timestampMs: number;
 }
 
-export interface GestureOutput {
-  state: FsmState;
-  deltaYaw: number;
-  deltaPitch: number;
-  targetZoom: number;
-  explodeFactor: number;
-  chargeFactor: number;
-  revealActive: boolean;
-  handWorldX: number;
-  handWorldY: number;
-  handActive: boolean;
-  gestureLabel: string;
+export interface ArtistControl {
+  pose: ArtistPose;
+  active: boolean;
+  /** NDC [-1..1] */
+  ndcX: number;
+  ndcY: number;
+  grabbing: boolean;
+  painting: boolean;
+  scrollDelta: number;
+  triggerRedraw: boolean;
+  label: string;
 }
+
+export const MAX_PHOTOS = 5;
+
+export const ART_STYLES: Record<ArtStyle, ArtStyleSpec> = {
+  sketch: { id: 'sketch', label: 'Tranh Vẽ', code: 0 },
+  painterly: { id: 'painterly', label: 'Sơn Dầu', code: 1 },
+  pixel: { id: 'pixel', label: 'Pixel Art', code: 2 },
+};
 
 export const PALETTES: Record<PaletteId, PaletteSpec> = {
   champagne: {
     id: 'champagne',
-    label: 'Vàng Champagne',
-    bg: '#05060d',
+    label: 'Vàng Noel',
+    bg: '#06070f',
     primary: '#f8dfa4',
     secondary: '#d99e4c',
-    accent: '#fff5d6',
-    thread: '#e8c47a',
-    snow: '#f4ecd8',
+    paper: '#17151f',
+    snow: '#f6eedc',
   },
   ice: {
     id: 'ice',
@@ -101,66 +95,33 @@ export const PALETTES: Record<PaletteId, PaletteSpec> = {
     bg: '#040a14',
     primary: '#a7e8ff',
     secondary: '#4b9cd3',
-    accent: '#eef9ff',
-    thread: '#76c7e8',
+    paper: '#101a28',
     snow: '#dcf4ff',
   },
   ruby: {
     id: 'ruby',
     label: 'Đỏ Nhung',
-    bg: '#0d0407',
-    primary: '#ff96a8',
-    secondary: '#c83e5b',
-    accent: '#ffe3d8',
-    thread: '#e66c80',
-    snow: '#ffeef0',
+    bg: '#0e0408',
+    primary: '#ff9ead',
+    secondary: '#d44563',
+    paper: '#1f1016',
+    snow: '#ffeef2',
   },
   nebula: {
     id: 'nebula',
-    label: 'Tím Ngân Hà',
-    bg: '#070412',
-    primary: '#c9b3ff',
-    secondary: '#5fd4e8',
-    accent: '#ffcef2',
-    thread: '#9c86f5',
-    snow: '#ece6ff',
+    label: 'Tím Đêm',
+    bg: '#080514',
+    primary: '#ccb8ff',
+    secondary: '#62d4e8',
+    paper: '#161126',
+    snow: '#efeaff',
   },
 };
 
 export const QUALITY_PRESETS: Record<QualityTier, QualitySpec> = {
-  low: {
-    id: 'low',
-    label: 'Thấp',
-    particles: 2200,
-    shellRings: 6,
-    shellPointsPerRing: 40,
-    snowCount: 280,
-    pixelRatioCap: 1.0,
-    allowTwoHands: false,
-    detectionFps: 10,
-  },
-  medium: {
-    id: 'medium',
-    label: 'Vừa',
-    particles: 4800,
-    shellRings: 10,
-    shellPointsPerRing: 56,
-    snowCount: 600,
-    pixelRatioCap: 1.5,
-    allowTwoHands: true,
-    detectionFps: 14,
-  },
-  high: {
-    id: 'high',
-    label: 'Cao',
-    particles: 8000,
-    shellRings: 14,
-    shellPointsPerRing: 72,
-    snowCount: 1000,
-    pixelRatioCap: 2.0,
-    allowTwoHands: true,
-    detectionFps: 18,
-  },
+  low: { id: 'low', label: 'Nhẹ', snowCount: 240, pixelRatioCap: 1.0, detectionFps: 12 },
+  medium: { id: 'medium', label: 'Vừa', snowCount: 480, pixelRatioCap: 1.5, detectionFps: 15 },
+  high: { id: 'high', label: 'Cao', snowCount: 780, pixelRatioCap: 2.0, detectionFps: 20 },
 };
 
 declare global {

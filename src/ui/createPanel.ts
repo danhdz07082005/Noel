@@ -1,7 +1,10 @@
 import { readAndCompressImageFile } from '../core/imagePreprocess';
 import {
+  ART_STYLES,
+  MAX_PHOTOS,
   PALETTES,
   QUALITY_PRESETS,
+  type ArtStyle,
   type CameraStatus,
   type GiftConfig,
   type PaletteId,
@@ -9,7 +12,8 @@ import {
 } from '../types';
 
 export interface CreatePanelCallbacks {
-  onConfigChange: (config: GiftConfig) => void;
+  onConfigChange: (config: GiftConfig, focusIndex?: number) => void;
+  onSelectPhoto: (index: number) => void;
   onStartPerform: () => void;
   onToggleCamera: () => void;
   onExportHtml: () => void;
@@ -30,7 +34,15 @@ export function mountCreatePanel(
   initial: GiftConfig,
   callbacks: CreatePanelCallbacks,
 ): CreatePanelHandle {
-  let config: GiftConfig = { ...initial };
+  let config: GiftConfig = { ...initial, images: [...initial.images] };
+  let sliderTimer: number | null = null;
+
+  const styleButtons = (Object.keys(ART_STYLES) as ArtStyle[])
+    .map(
+      (id) =>
+        `<button type="button" class="chip ${config.style === id ? 'active' : ''}" data-style="${id}">${ART_STYLES[id].label}</button>`,
+    )
+    .join('');
 
   const paletteButtons = (Object.keys(PALETTES) as PaletteId[])
     .map((id) => {
@@ -49,71 +61,60 @@ export function mountCreatePanel(
     .join('');
 
   container.innerHTML = `
-    <div class="panel-header">
-      <div class="panel-title">Noel Orb</div>
-      <span class="panel-badge">Xưởng tạo quà</span>
-    </div>
+    <div class="panel-scroll">
+      <div class="panel-header">
+        <div class="panel-title">Noel Sketch</div>
+        <span class="panel-badge" id="photo-count-badge">${config.images.length}/${MAX_PHOTOS} ảnh</span>
+      </div>
 
-    <div class="section">
-      <div class="section-label"><span>2 ảnh lồng góc (0° & 90°)</span></div>
-      <div class="photo-grid">
-        <label class="photo-slot">
-          <img id="thumb-1" src="${config.image1DataUrl}" alt="Ảnh 1 góc 0 độ" />
-          <span>Góc 0° · Ảnh 1</span>
-          <input id="input-img-1" type="file" accept="image/*" />
+      <div class="section">
+        <div class="section-label">
+          <span>Bộ ảnh (tối đa ${MAX_PHOTOS} tấm)</span>
+          <label class="mini-add-btn" for="input-add-photos">+ Thêm ảnh</label>
+          <input id="input-add-photos" type="file" accept="image/*" multiple hidden />
+        </div>
+        <div class="photo-strip" id="photo-strip"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-label"><span>Phong cách nghệ thuật</span></div>
+        <div class="chip-row three">${styleButtons}</div>
+        <div class="slider-row">
+          <div class="section-label"><span>Độ đậm nét / Pixel</span><span id="val-stroke">${config.strokeStrength.toFixed(2)}</span></div>
+          <input id="slider-stroke" type="range" min="0.4" max="1.6" step="0.05" value="${config.strokeStrength}" />
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-label"><span>Bảng màu</span></div>
+        <div class="chip-row">${paletteButtons}</div>
+      </div>
+
+      <div class="section">
+        <div class="section-label"><span>Lời nhắn ẩn (tùy chọn)</span></div>
+        <input id="input-message" class="text-input" type="text" maxlength="90" placeholder="Để trống nếu muốn tự nói..." value="${config.message.replace(/"/g, '&quot;')}" />
+      </div>
+
+      <div class="section">
+        <div class="section-label"><span>Hiệu năng & Âm thanh</span></div>
+        <div class="chip-row three">${qualityButtons}</div>
+        <label class="toggle-row">
+          <span>Âm thanh chuông gió</span>
+          <input id="toggle-audio" type="checkbox" ${config.audioEnabled ? 'checked' : ''} />
         </label>
-        <label class="photo-slot">
-          <img id="thumb-2" src="${config.image2DataUrl}" alt="Ảnh 2 góc 90 độ" />
-          <span>Góc 90° · Ảnh 2</span>
-          <input id="input-img-2" type="file" accept="image/*" />
-        </label>
+      </div>
+
+      <div class="section">
+        <div class="section-label"><span>Camera cử chỉ tay</span></div>
+        <div class="cam-preview-wrap">
+          <canvas id="cam-preview" width="280" height="96" hidden></canvas>
+          <div id="cam-status" class="cam-status">Tắt · Kéo chuột trực tiếp lên ảnh để kéo sợi dây</div>
+        </div>
+        <button type="button" class="btn" id="btn-toggle-cam">Bật thử camera</button>
       </div>
     </div>
 
-    <div class="section">
-      <div class="section-label"><span>Bảng màu</span></div>
-      <div class="chip-row">${paletteButtons}</div>
-    </div>
-
-    <div class="section">
-      <div class="slider-row">
-        <div class="section-label"><span>Độ nổi nét</span><span id="val-contrast">${config.contrast.toFixed(2)}</span></div>
-        <input id="slider-contrast" type="range" min="0.7" max="2.1" step="0.05" value="${config.contrast}" />
-      </div>
-      <div class="slider-row">
-        <div class="section-label"><span>Làm mờ viền tròn</span><span id="val-vignette">${Math.round(config.vignette * 100)}%</span></div>
-        <input id="slider-vignette" type="range" min="0.08" max="0.75" step="0.02" value="${config.vignette}" />
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-label"><span>Lời nhắn ẩn (tùy chọn)</span></div>
-      <input id="input-message" class="text-input" type="text" maxlength="90" placeholder="Để trống nếu muốn tự nói..." value="${config.message.replace(/"/g, '&quot;')}" />
-    </div>
-
-    <div class="section">
-      <div class="section-label"><span>Chất lượng đồ họa</span></div>
-      <div class="chip-row three">${qualityButtons}</div>
-      <label class="toggle-row">
-        <span>Âm thanh chuông gió</span>
-        <input id="toggle-audio" type="checkbox" ${config.audioEnabled ? 'checked' : ''} />
-      </label>
-      <label class="toggle-row">
-        <span>Cử chỉ 2 tay (tùy chọn)</span>
-        <input id="toggle-twohand" type="checkbox" ${config.twoHandEnabled ? 'checked' : ''} />
-      </label>
-    </div>
-
-    <div class="section">
-      <div class="section-label"><span>Camera cử chỉ (tùy chọn)</span></div>
-      <div class="cam-preview-wrap">
-        <canvas id="cam-preview" width="280" height="104" hidden></canvas>
-        <div id="cam-status" class="cam-status">Camera đang tắt · kéo chuột để xoay thử</div>
-      </div>
-      <button type="button" class="btn" id="btn-toggle-cam">Bật thử camera</button>
-    </div>
-
-    <div class="action-stack">
+    <div class="panel-footer">
       <button type="button" class="btn btn-primary" id="btn-perform">Bắt đầu biểu diễn</button>
       <div class="btn-row">
         <button type="button" class="btn" id="btn-export">Xuất .html</button>
@@ -122,32 +123,104 @@ export function mountCreatePanel(
     </div>
   `;
 
-  const emit = () => callbacks.onConfigChange({ ...config });
+  const emit = (focusIndex?: number) => {
+    callbacks.onConfigChange({ ...config, images: [...config.images] }, focusIndex);
+  };
 
-  const bindFile = (id: string, key: 'image1DataUrl' | 'image2DataUrl', thumbId: string) => {
-    container.querySelector(`#${id}`)?.addEventListener('change', async (e) => {
-      const input = e.target as HTMLInputElement;
-      const file = input.files?.[0];
-      if (!file) return;
+  const renderPhotoStrip = () => {
+    const strip = container.querySelector('#photo-strip') as HTMLElement;
+    const badge = container.querySelector('#photo-count-badge');
+    if (badge) badge.textContent = `${config.images.length}/${MAX_PHOTOS} ảnh`;
+
+    strip.innerHTML = config.images
+      .map(
+        (src, i) => `
+      <div class="photo-thumb" data-idx="${i}">
+        <img src="${src}" alt="Ảnh ${i + 1}" />
+        <label class="thumb-replace" title="Đổi ảnh ${i + 1}">
+          Đổi
+          <input type="file" accept="image/*" data-replace="${i}" hidden />
+        </label>
+        ${config.images.length > 1 ? `<button type="button" class="thumb-del" data-del="${i}" title="Xóa ảnh">×</button>` : ''}
+      </div>`,
+      )
+      .join('');
+
+    strip.querySelectorAll<HTMLElement>('.photo-thumb').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('button, label, input')) return;
+        callbacks.onSelectPhoto(Number(el.dataset.idx));
+      });
+    });
+
+    strip.querySelectorAll<HTMLInputElement>('[data-replace]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const idx = Number(input.dataset.replace);
+        try {
+          config.images[idx] = await readAndCompressImageFile(file);
+          renderPhotoStrip();
+          emit(idx);
+        } catch (err) {
+          callbacks.onError(err instanceof Error ? err.message : 'Không tải được ảnh.');
+        }
+        input.value = '';
+      });
+    });
+
+    strip.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.del);
+        if (config.images.length <= 1) return;
+        config.images.splice(idx, 1);
+        renderPhotoStrip();
+        emit(Math.max(0, idx - 1));
+      });
+    });
+  };
+
+  renderPhotoStrip();
+
+  container.querySelector('#input-add-photos')?.addEventListener('change', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0) return;
+
+    const slotsLeft = MAX_PHOTOS - config.images.length;
+    if (slotsLeft <= 0) {
+      callbacks.onError(`Đã đủ ${MAX_PHOTOS} ảnh — hãy bấm "Đổi" hoặc xóa bớt 1 ảnh.`);
+      input.value = '';
+      return;
+    }
+
+    let lastAdded = config.images.length - 1;
+    for (const file of files.slice(0, slotsLeft)) {
       try {
         const dataUrl = await readAndCompressImageFile(file);
-        config[key] = dataUrl;
-        const img = container.querySelector(`#${thumbId}`) as HTMLImageElement | null;
-        if (img) img.src = dataUrl;
-        emit();
+        config.images.push(dataUrl);
+        lastAdded = config.images.length - 1;
       } catch (err) {
         callbacks.onError(err instanceof Error ? err.message : 'Không tải được ảnh.');
       }
-      input.value = '';
+    }
+    renderPhotoStrip();
+    emit(lastAdded);
+    input.value = '';
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      config.style = btn.dataset.style as ArtStyle;
+      container.querySelectorAll('[data-style]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      emit();
     });
-  };
-  bindFile('input-img-1', 'image1DataUrl', 'thumb-1');
-  bindFile('input-img-2', 'image2DataUrl', 'thumb-2');
+  });
 
   container.querySelectorAll<HTMLButtonElement>('[data-palette]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const p = btn.dataset.palette as PaletteId;
-      config.palette = p;
+      config.palette = btn.dataset.palette as PaletteId;
       container.querySelectorAll('[data-palette]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       emit();
@@ -156,26 +229,19 @@ export function mountCreatePanel(
 
   container.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const q = btn.dataset.quality as QualityTier;
-      config.quality = q;
+      config.quality = btn.dataset.quality as QualityTier;
       container.querySelectorAll('[data-quality]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       emit();
     });
   });
 
-  container.querySelector('#slider-contrast')?.addEventListener('input', (e) => {
-    config.contrast = Number((e.target as HTMLInputElement).value);
-    const label = container.querySelector('#val-contrast');
-    if (label) label.textContent = config.contrast.toFixed(2);
-    emit();
-  });
-
-  container.querySelector('#slider-vignette')?.addEventListener('input', (e) => {
-    config.vignette = Number((e.target as HTMLInputElement).value);
-    const label = container.querySelector('#val-vignette');
-    if (label) label.textContent = `${Math.round(config.vignette * 100)}%`;
-    emit();
+  container.querySelector('#slider-stroke')?.addEventListener('input', (e) => {
+    config.strokeStrength = Number((e.target as HTMLInputElement).value);
+    const label = container.querySelector('#val-stroke');
+    if (label) label.textContent = config.strokeStrength.toFixed(2);
+    if (sliderTimer !== null) window.clearTimeout(sliderTimer);
+    sliderTimer = window.setTimeout(() => emit(), 70);
   });
 
   container.querySelector('#input-message')?.addEventListener('input', (e) => {
@@ -188,11 +254,6 @@ export function mountCreatePanel(
     emit();
   });
 
-  container.querySelector('#toggle-twohand')?.addEventListener('change', (e) => {
-    config.twoHandEnabled = (e.target as HTMLInputElement).checked;
-    emit();
-  });
-
   container.querySelector('#btn-toggle-cam')?.addEventListener('click', callbacks.onToggleCamera);
   container.querySelector('#btn-perform')?.addEventListener('click', callbacks.onStartPerform);
   container.querySelector('#btn-export')?.addEventListener('click', callbacks.onExportHtml);
@@ -202,11 +263,11 @@ export function mountCreatePanel(
     show: () => container.classList.remove('hidden'),
     hide: () => container.classList.add('hidden'),
     syncConfig: (next) => {
-      config = { ...next };
-      const t1 = container.querySelector('#thumb-1') as HTMLImageElement | null;
-      const t2 = container.querySelector('#thumb-2') as HTMLImageElement | null;
-      if (t1) t1.src = config.image1DataUrl;
-      if (t2) t2.src = config.image2DataUrl;
+      config = { ...next, images: [...next.images] };
+      renderPhotoStrip();
+      container.querySelectorAll<HTMLButtonElement>('[data-style]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.style === config.style);
+      });
       container.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((b) => {
         b.classList.toggle('active', b.dataset.quality === config.quality);
       });

@@ -1,27 +1,23 @@
-# 🎄 Noel Orb — Quả Cầu Ký Ức Tương Tác 3D
+# 🎄 Noel Sketch — Bộ Tranh Ký Ức Tương Tác 3D
 
-Món quà nghệ thuật tương tác 3D **100% xử lý tại máy người dùng** (không backend, không upload ảnh cá nhân). Tự tải 2 ảnh riêng để biến thành một quả cầu sợi sáng **xoay 0° hiện ảnh 1, xoay 90° biến hình thành ảnh 2**, điều khiển bằng **cử chỉ bàn tay** hoặc chuột/phím.
+Món quà nghệ thuật tương tác 3D **100% xử lý tại máy người dùng** (không backend, không upload ảnh). Tải lên tối đa **5 tấm ảnh**, biến hóa tức thì thành **Tranh Vẽ Sáng (tự vẽ từng nét)**, **Sơn Dầu** hoặc **Pixel Art** vẫn giữ nguyên 100% chi tiết khuôn mặt — điều khiển bằng **cử chỉ tay như cầm sợi dây kéo ảnh & vẽ cọ ánh sáng**, hoặc chuột/phím.
 
 ## Tính năng chính
-- **Hybrid Morphing 2 góc nhìn:** Xoay `0° / 180°` hiện rõ Ảnh 1, xoay `±90°` biến hình sắc nét thành Ảnh 2, ở giữa xoáy thành quả cầu tinh vân sợi sáng.
-- **Nam châm khóa góc (Hysteresis):** Tự hút êm ở `±8°`, chỉ nhả khi vượt `±12°`, kèm tiếng chuông ngũ cung (Web Audio).
-- **2 chế độ tách biệt:** `Create` (kéo ảnh, chỉnh độ nổi nét / viền tròn, bảng màu, lời nhắn ẩn tùy chọn — mặc định trống) và `Perform` (toàn màn hình, không chuột).
-- **4 cử chỉ bàn tay trực giao (MediaPipe + One Euro Filter):**
-  - `Bàn tay mở + di chuyển` → Xoay quả cầu & kéo sợi sáng sống
-  - `Chụm ngón cái + trỏ` → Zoom / Focus
-  - `Nắm tay → xòe mở` → Gom năng lượng rồi bung nổ tuyết / tái hợp
-  - `2 tay tách xa` *(tùy chọn, tắt ở mức Thấp)* → Mở lớp bí mật & hộp nhạc
-- **Xuất hộp quà `.html` nhẹ:** Nén ảnh + cấu hình vào 1 file duy nhất gửi người nhận. Offline chạy đủ ảnh + 3D + âm thanh + chuột/phím; webcam tải MediaPipe qua CDN khi có mạng.
-- **Dự phòng đầy đủ:** Kéo chuột / mũi tên `← →` xoay, `Space` bung tuyết, `R` về giữa, `H` gợi ý, `Esc` thoát.
+- **3 phong cách nghệ thuật chạy 100% trên GPU (GLSL Shader, nhẹ máy yếu):**
+  - `Tranh Vẽ` *(Mặc định)*: Sobel ink + gạch nét chéo + hiệu ứng tự vẽ dần từ phác thảo lên tranh đầy đủ.
+  - `Sơn Dầu`: Bộ lọc Kuwahara 4 góc siêu nhẹ giữ sắc nét mắt/môi.
+  - `Pixel Art`: Khối pixel lung linh phong cách retro.
+- **Tối đa 5 tấm ảnh cá nhân hóa:** Tự cắt tỉ lệ 4:5 ưu tiên khuôn mặt, mặc định **không có chữ cứng**.
+- **Cử chỉ tay trực quan (MediaPipe + One Euro Filter):**
+  - `☝️ Ngón trỏ` → Vẽ vệt cọ ánh sáng trong không gian & chiếu sáng bức tranh.
+  - `🤏 Chụm ngón cái + trỏ` → Nối **sợi dây ánh sáng đàn hồi** vào tấm ảnh gần nhất để kéo đi / kéo gần xem chi tiết.
+  - `✋ Xòe tay lướt ngang` → Cuộn dải tranh trái / phải.
+  - `✊ → 🖐️ Nắm rồi xòe` → Bung tuyết & chạy lại hiệu ứng tự vẽ tranh.
+- **Dự phòng chuột & phím giống hệt tay:** Rê chuột vẽ cọ sáng, giữ chuột kéo ảnh bằng sợi dây sáng, `← →` chuyển ảnh, `1 / 2 / 3` đổi phong cách, `Space` vẽ lại, `H` gợi ý, `Esc` thoát.
+- **Xuất hộp quà `.html` nhẹ** + tự deploy **GitHub Pages** + build **Windows `.exe` (Tauri v2)** trên GitHub Actions.
 
 ## Chạy trên máy (không cần cài Rust)
 ```bash
 npm install
 npm run dev
 ```
-
-## Build & Phát hành (GitHub Actions)
-- **GitHub Pages:** Tự deploy mỗi khi push lên `main` (vào *Settings → Pages → Source: GitHub Actions* lần đầu).
-- **Windows `.exe` (Tauri v2):** Vào tab *Actions → Build Windows EXE (Tauri v2) → Run workflow* (hoặc đẩy tag `v1.0.0`).
-  - *Lưu ý SmartScreen:* File `.exe` chưa ký số có thể hiện cảnh báo Windows lần đầu mở — bấm *More info → Run anyway*.
-  - Hoặc gửi thẳng link GitHub Pages / file `.html` xuất ra để người nhận mở ngay không cần cài.

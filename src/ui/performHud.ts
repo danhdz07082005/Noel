@@ -1,8 +1,8 @@
 export interface PerformHudHandle {
   enter: (message: string, hasCamera: boolean) => void;
+  updateCameraHint: (hasCamera: boolean) => void;
   exit: () => void;
   setGesture: (label: string) => void;
-  setRevealVisible: (visible: boolean) => void;
   toggleHint: () => void;
 }
 
@@ -19,6 +19,12 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
   let hintTimer: number | null = null;
   let hintShown = false;
 
+  const setHintText = (hasCamera: boolean) => {
+    hintEl.textContent = hasCamera
+      ? '☝️ Vẽ ánh sáng · 🤏 Chụm kéo sợi dây · ✋ Lướt ảnh · ✊→🖐️ Vẽ lại · 1/2/3 đổi kiểu · Esc thoát'
+      : 'Kéo ảnh bằng sợi dây chuột · ← → lướt · Space vẽ lại · 1/2/3 đổi kiểu · H gợi ý · Esc thoát';
+  };
+
   const scheduleHideHint = (ms: number) => {
     if (hintTimer !== null) window.clearTimeout(hintTimer);
     hintTimer = window.setTimeout(() => {
@@ -30,13 +36,14 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
   return {
     enter: (message, hasCamera) => {
       msgEl.textContent = message;
-      msgEl.classList.remove('visible');
-      hintEl.textContent = hasCamera
-        ? 'Xòe tay: xoay · Chụm ngón: zoom · Nắm rồi xòe: bung tuyết · H gợi ý · Esc thoát'
-        : 'Kéo chuột / mũi tên: xoay · Space: bung tuyết · R: về giữa · H gợi ý · Esc thoát';
+      msgEl.classList.toggle('visible', Boolean(message));
+      setHintText(hasCamera);
       hintEl.classList.add('visible');
       hintShown = true;
-      scheduleHideHint(18000);
+      scheduleHideHint(16000);
+    },
+    updateCameraHint: (hasCamera) => {
+      setHintText(hasCamera);
     },
     exit: () => {
       pill.classList.remove('visible');
@@ -52,14 +59,10 @@ export function mountPerformHud(container: HTMLElement): PerformHudHandle {
       pill.textContent = label;
       pill.classList.add('visible');
     },
-    setRevealVisible: (visible) => {
-      if (!msgEl.textContent) return;
-      msgEl.classList.toggle('visible', visible);
-    },
     toggleHint: () => {
       hintShown = !hintShown;
       hintEl.classList.toggle('visible', hintShown);
-      if (hintShown) scheduleHideHint(15000);
+      if (hintShown) scheduleHideHint(14000);
     },
   };
 }

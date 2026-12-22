@@ -1,9 +1,11 @@
-import { clamp } from '../utils/math';
-
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
-export async function readAndCompressImageFile(file: File, maxSize = 420): Promise<string> {
+/**
+ * Compresses & center-crops an uploaded photo to a crisp 4:5 portrait art card (512x640)
+ * without stretching faces, keeping exported .html lightweight.
+ */
+export async function readAndCompressImageFile(file: File, targetW = 512, targetH = 640): Promise<string> {
   if (!ALLOWED_TYPES.has(file.type)) {
     throw new Error('Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc GIF.');
   }
@@ -12,17 +14,7 @@ export async function readAndCompressImageFile(file: File, maxSize = 420): Promi
   }
 
   const img = await loadImageFromBlob(file);
-  return cropSquareToDataUrl(img, maxSize, 0.82);
-}
-
-export function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Không thể đọc dữ liệu ảnh.'));
-    img.src = src;
-  });
+  return cropCoverToDataUrl(img, targetW, targetH, 0.84);
 }
 
 function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
@@ -41,70 +33,30 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
-/**
- * Center-crops preserving aspect ratio so portraits are never stretched.
- */
-function cropSquareToDataUrl(img: HTMLImageElement, targetSize: number, quality: number): string {
-  const side = Math.min(img.naturalWidth, img.naturalHeight);
-  const sx = (img.naturalWidth - side) / 2;
-  const sy = (img.naturalHeight - side) / 2;
-  const size = Math.min(side, targetSize);
+function cropCoverToDataUrl(img: HTMLImageElement, targetW: number, targetH: number, quality: number): string {
+  const targetRatio = targetW / targetH;
+  const srcRatio = img.naturalWidth / Math.max(img.naturalHeight, 1);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, size, size);
-  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
 
-  return canvas.toDataURL('image/jpeg', quality);
-}
-
-export async function renderPreprocessedImageData(
-  dataUrl: string,
-  size: number,
-  contrast: number,
-  vignette: number,
-): Promise<ImageData> {
-  const img = await loadImage(dataUrl);
-  const side = Math.min(img.naturalWidth, img.naturalHeight);
-  const sx = (img.naturalWidth - side) / 2;
-  const sy = (img.naturalHeight - side) / 2;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, size, size);
-  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-
-  const imageData = ctx.getImageData(0, 0, size, size);
-  const data = imageData.data;
-  const half = size / 2;
-  const factor = clamp(contrast, 0.6, 2.2);
-  const vigStrength = clamp(vignette, 0, 0.9);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const idx = (y * size + x) * 4;
-      const dx = (x - half) / half;
-      const dy = (y - half) / half;
-      const dist = Math.hypot(dx, dy);
-
-      // Soft circular mask with vignette falloff to suppress busy backgrounds
-      const edgeMask = dist >= 1 ? 0 : dist <= 1 - vigStrength ? 1 : 1 - (dist - (1 - vigStrength)) / (vigStrength || 1);
-      const smoothMask = edgeMask * edgeMask * (3 - 2 * edgeMask);
-
-      for (let c = 0; c < 3; c++) {
-        const norm = data[idx + c] / 255;
-        const contrasted = clamp((norm - 0.5) * factor + 0.5, 0, 1);
-        data[idx + c] = Math.round(contrasted * smoothMask * 255);
-      }
-      data[idx + 3] = 255;
-    }
+  if (srcRatio > targetRatio) {
+    sw = img.naturalHeight * targetRatio;
+    sx = (img.naturalWidth - sw) / 2;
+  } else {
+    sh = img.naturalWidth / targetRatio;
+    // Slight upper-center bias (0.35) so portraits keep heads & eyes framed cleanly.
+    sy = (img.naturalHeight - sh) * 0.35;
   }
 
-  return imageData;
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#090a12';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+  return canvas.toDataURL('image/jpeg', quality);
 }
