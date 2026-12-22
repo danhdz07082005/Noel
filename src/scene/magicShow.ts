@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../utils/math';
 
-// 16-slot typographic glyph atlas:
-// 0..8 = needle density ramp (.,:;=+x*%), 9..11 = trunk (#|=), 12..15 = ornaments & lights (✦@❄○)
-const GLYPHS = ['.', ',', ':', ';', '=', '+', 'x', '*', '%', '#', '|', '=', '✦', '@', '❄', '●'];
+// 12 crisp typographic ASCII glyphs for lush 3D character-cloud rendering
+const GLYPHS = ['.', ':', '-', '=', '+', '*', 'x', '#', '%', '@', '✦', '●'];
 
 function createGlyphAtlas(): THREE.CanvasTexture {
   const cell = 64;
@@ -17,8 +16,7 @@ function createGlyphAtlas(): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
 
   GLYPHS.forEach((ch, i) => {
-    const isOrn = i >= 12;
-    ctx.font = `${isOrn ? '700 44px' : '700 48px'} Consolas, "Courier New", monospace`;
+    ctx.font = `700 ${i >= 10 ? 46 : 50}px Consolas, "Courier New", monospace`;
     ctx.fillText(ch, (i + 0.5) * cell, cell * 0.52);
   });
 
@@ -37,10 +35,12 @@ const SHOW_VERTEX = /* glsl */ `
   attribute float aSizeMul;
   attribute float aGlyph;
   attribute float aBloomBoost;
+  attribute float aDelay;
 
   uniform float uTime;
   uniform float uShowAlpha;
   uniform float uMorphOpen;
+  uniform float uBuildTime;
   uniform float uTreeSpin;
   uniform float uPixelRatio;
   uniform vec3 uFingers[5];
@@ -63,7 +63,7 @@ const SHOW_VERTEX = /* glsl */ `
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
       aTreePos.x * cs - aTreePos.z * sn,
-      aTreePos.y + sin(uTime * 1.4 + aSeed * 12.0) * 0.012,
+      aTreePos.y,
       aTreePos.x * sn + aTreePos.z * cs
     );
 
@@ -86,13 +86,18 @@ const SHOW_VERTEX = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
 
-    float twinkle = 0.84 + 0.16 * sin(uTime * 3.8 + aSeed * 31.0);
-    float sz = mix(22.0, 25.0, openEase) * aSizeMul;
-    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 5.0, 36.0);
+    // Smooth bottom-to-top build-up reveal when forming the tree
+    float buildReveal = smoothstep(aDelay - 0.12, aDelay + 0.25, uBuildTime);
+    float reveal = mix(buildReveal, 1.0, openEase);
 
-    // Only lights, baubles & star garland cross HDR bloom threshold; pine needles stay crisp emerald!
-    vColor = aColor * mix(1.0, 1.48 * twinkle, aBloomBoost);
-    vAlpha = clamp(uShowAlpha, 0.0, 1.0);
+    float twinkle = 0.86 + 0.14 * sin(uTime * 3.8 + aSeed * 31.0);
+    float sz = mix(18.0, 22.0, openEase) * aSizeMul;
+    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 4.0, 32.0);
+
+    // Depth cue keeps front characters vivid & back characters rich
+    float depthShade = clamp(1.22 - (-mvPos.z - 4.2) * 0.12, 0.55, 1.15);
+    vColor = aColor * depthShade * mix(1.0, 1.45 * twinkle, aBloomBoost);
+    vAlpha = clamp(uShowAlpha * reveal, 0.0, 1.0);
     vGlyph = aGlyph;
   }
 `;
@@ -194,52 +199,41 @@ interface HeartParticle {
 export type ShowStage = 'book' | 'exploded' | 'tree';
 
 const MAX_HEARTS = 64;
+const BASE_Y = -1.62;
+const TREE_H = 3.25;
+const TREE_R = 1.48;
+const TIERS = 5;
 
-// 7-tier scalloped spruce geometry & emerald ramp inspired by zyb0618/gesture-christmas-tree (MIT)
-const TIERS = 7;
-const TREE_STOPS: ReadonlyArray<[number, [number, number, number]]> = [
-  [0.0, [8, 28, 34]],
-  [0.25, [12, 62, 54]],
-  [0.5, [24, 118, 72]],
-  [0.75, [68, 174, 96]],
-  [1.0, [168, 228, 138]],
-];
-const BULB_PALETTE = [
-  new THREE.Color('#ffc978'),
-  new THREE.Color('#ff5454'),
-  new THREE.Color('#58e898'),
-  new THREE.Color('#ffd046'),
-  new THREE.Color('#68a8ff'),
-  new THREE.Color('#ff72b8'),
+const ORNAMENT_COLORS = [
+  new THREE.Color('#f03842'),
+  new THREE.Color('#ffcf4a'),
+  new THREE.Color('#4a8eff'),
+  new THREE.Color('#ff7ec0'),
+  new THREE.Color('#ff9830'),
+  new THREE.Color('#b062f0'),
 ];
 
-function sampleEmeraldRamp(t: number): THREE.Color {
-  const clamped = clamp(t, 0, 1);
-  for (let i = 0; i < TREE_STOPS.length - 1; i++) {
-    const [t0, c0] = TREE_STOPS[i];
-    const [t1, c1] = TREE_STOPS[i + 1];
-    if (clamped <= t1) {
-      const f = (clamped - t0) / Math.max(t1 - t0, 0.001);
-      return new THREE.Color(
-        lerp(c0[0], c1[0], f) / 255,
-        lerp(c0[1], c1[1], f) / 255,
-        lerp(c0[2], c1[2], f) / 255,
-      );
-    }
-  }
-  return new THREE.Color(0.65, 0.88, 0.54);
-}
+const GIFT_SPECS: ReadonlyArray<{
+  deg: number;
+  dist: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  yaw: number;
+  box: string;
+  ribbon: string;
+}> = [
+  { deg: 25, dist: 1.38, sx: 0.52, sy: 0.42, sz: 0.48, yaw: 0.35, box: '#9b64d8', ribbon: '#ffd04a' },
+  { deg: 85, dist: 1.28, sx: 0.46, sy: 0.54, sz: 0.44, yaw: -0.25, box: '#38b464', ribbon: '#e83640' },
+  { deg: 145, dist: 1.46, sx: 0.58, sy: 0.40, sz: 0.50, yaw: 0.62, box: '#e2343e', ribbon: '#ffd04a' },
+  { deg: 210, dist: 1.35, sx: 0.48, sy: 0.38, sz: 0.46, yaw: 0.18, box: '#3c6ce8', ribbon: '#ff525c' },
+  { deg: 275, dist: 1.42, sx: 0.52, sy: 0.46, sz: 0.50, yaw: -0.5, box: '#ee7c2c', ribbon: '#ffd04a' },
+  { deg: 332, dist: 1.24, sx: 0.40, sy: 0.34, sz: 0.40, yaw: 0.32, box: '#d82e44', ribbon: '#ffd04a' },
+];
 
-function spruceRadius(h: number, theta: number): { r: number; droop: number } {
-  const tier = Math.min(TIERS - 1, Math.floor(h * TIERS));
-  const pos = h * TIERS;
-  const frac = 1 - (pos - Math.min(TIERS - 1, Math.floor(pos)));
-  const envelope = Math.pow(1 - h, 0.88) * 1.48;
-  const flare = 0.58 + 0.5 * Math.pow(frac, 1.7);
-  const lobe =
-    1 + (0.09 * Math.sin(theta * 8 + tier * 1.9) + 0.035 * Math.sin(theta * 19 + tier * 4.1)) * Math.pow(frac, 0.9);
-  const droop = -0.09 * Math.pow(frac, 1.9) * (0.6 + 0.4 * Math.sin(theta * 8 + tier * 1.9));
-  return { r: envelope * flare * lobe, droop };
+function pineRadius(h: number): number {
+  const frac = (h * TIERS) % 1;
+  return TREE_R * (1 - h) * (0.62 + 0.38 * (1 - frac));
 }
 
 export class MagicShow {
@@ -255,8 +249,6 @@ export class MagicShow {
   private readonly shockMat: THREE.MeshBasicMaterial;
   private readonly crownStar: THREE.Mesh;
   private readonly crownMat: THREE.MeshBasicMaterial;
-  private readonly floorRings: THREE.Group;
-  private readonly floorMat: THREE.MeshBasicMaterial;
 
   private readonly heartPoints: THREE.Points;
   private readonly heartPosAttr: THREE.BufferAttribute;
@@ -269,6 +261,7 @@ export class MagicShow {
   private stage: ShowStage = 'book';
   private showAlpha = 0;
   private morphOpen = 1;
+  private buildTime = 10;
   private treeSpin = 0;
   private smokeLife = 1;
   private shockLife = 1;
@@ -326,7 +319,7 @@ export class MagicShow {
     this.shockRing.visible = false;
     this.group.add(this.shockRing);
 
-    // 3. Radiant HDR 5-pointed star crowning the 7-tier ASCII Spruce
+    // 3. Radiant HDR 5-pointed gold star crowning the tree
     const starShape = new THREE.Shape();
     for (let i = 0; i < 10; i++) {
       const r = i % 2 === 0 ? 0.28 : 0.11;
@@ -336,35 +329,16 @@ export class MagicShow {
     }
     starShape.closePath();
     this.crownMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.85, 1.6, 1.02),
+      color: new THREE.Color(1.85, 1.58, 0.72),
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
     });
     this.crownStar = new THREE.Mesh(new THREE.ShapeGeometry(starShape), this.crownMat);
-    this.crownStar.position.set(0, 2.02, 0);
+    this.crownStar.position.set(0, BASE_Y + TREE_H + 0.16, 0);
     this.group.add(this.crownStar);
 
-    // 4. Delicate twin golden floor rings beneath the brown trunk
-    this.floorRings = new THREE.Group();
-    this.floorMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xffd98a),
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    for (const [rIn, rOut] of [[1.15, 1.18], [1.52, 1.55]] as const) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 64), this.floorMat);
-      ring.rotation.x = -Math.PI * 0.5;
-      ring.position.set(0, -1.84, 0);
-      this.floorRings.add(ring);
-    }
-    this.floorRings.visible = false;
-    this.group.add(this.floorRings);
-
-    // 5. Glowing SDF Heart Sprites
+    // 4. Glowing SDF Heart Sprites
     this.heartPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS * 3), 3);
     this.heartSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS), 1);
     this.heartAlphaAttr = new THREE.BufferAttribute(new Float32Array(MAX_HEARTS), 1);
@@ -401,18 +375,20 @@ export class MagicShow {
   }
 
   /**
-   * Builds a true 7-tier scalloped 3D ASCII Spruce Tree:
-   * - Visible wooden trunk (#, |)
-   * - 7 overlapping pine tiers shaded with real 3D directional lighting (.,:;=+x*%)
-   * - Multi-color swagged festoon lights (✦, *) & festive baubles (@, ●)
+   * Builds a dense, festive, classic 3D ASCII Christmas scene (~13,500 crisp GPU glyphs):
+   * - Snowy-white ground disc
+   * - Warm wooden trunk
+   * - Lush vibrant-green 5-tier drooping pine body
+   * - Bold crimson spiral garland ribbon (5.5 turns)
+   * - Clustered 3D spherical multi-color baubles
+   * - 6 colorful 3D wrapped gift boxes with gold/red ribbons around the base!
    */
-  rebuildParticles(count: number, pixelRatio: number, primaryHex: string, photoTints: THREE.Color[]): void {
+  rebuildParticles(count: number, pixelRatio: number, primaryHex: string, _photoTints: THREE.Color[]): void {
     this.pixelRatio = pixelRatio;
     this.primaryColor.set(primaryHex);
     this.smokeMat.uniforms.uPixelRatio.value = pixelRatio;
     this.smokeMat.uniforms.uSmokeColor.value.copy(this.primaryColor);
     this.heartMat.uniforms.uPixelRatio.value = pixelRatio;
-    this.floorMat.color.copy(this.primaryColor);
 
     if (this.particles) {
       this.particles.geometry.dispose();
@@ -420,11 +396,17 @@ export class MagicShow {
       this.group.remove(this.particles);
     }
 
-    const trunkCount = 240;
-    const festoonCount = 460;
-    const baubleCount = 95;
-    const needleCount = Math.max(count, 2600);
-    const total = trunkCount + needleCount + festoonCount + baubleCount;
+    const scale = clamp(count / 3400, 0.65, 1.35);
+    const groundN = Math.round(2800 * scale);
+    const trunkN = 220;
+    const bodyN = Math.round(6200 * scale);
+    const garlandN = Math.round(1400 * scale);
+    const baubleCount = 26;
+    const ptsPerBauble = 24;
+    const baubleN = baubleCount * ptsPerBauble;
+    const ptsPerGift = Math.round(220 * scale);
+    const giftN = GIFT_SPECS.length * ptsPerGift;
+    const total = groundN + trunkN + bodyN + garlandN + baubleN + giftN;
 
     const home = new Float32Array(total * 3);
     const tree = new Float32Array(total * 3);
@@ -434,18 +416,20 @@ export class MagicShow {
     const sizeMuls = new Float32Array(total);
     const glyphs = new Float32Array(total);
     const bloomBoosts = new Float32Array(total);
+    const delays = new Float32Array(total);
 
-    const keyLight = new THREE.Vector3(-0.55, 0.62, 0.56).normalize();
     let idx = 0;
-
-    const pushGlyph = (
+    const push = (
       tx: number,
       ty: number,
       tz: number,
-      c: THREE.Color,
+      r: number,
+      g: number,
+      b: number,
       glyphIdx: number,
       sizeMul: number,
-      bloomBoost: number,
+      bloom: number,
+      delay: number,
     ) => {
       home[idx * 3] = (Math.random() - 0.5) * 3.6;
       home[idx * 3 + 1] = (Math.random() - 0.5) * 2.4;
@@ -462,84 +446,170 @@ export class MagicShow {
       burst[idx * 3 + 1] = Math.cos(ph) * spd * 0.82;
       burst[idx * 3 + 2] = Math.sin(ph) * Math.sin(th) * spd;
 
-      colors[idx * 3] = c.r;
-      colors[idx * 3 + 1] = c.g;
-      colors[idx * 3 + 2] = c.b;
+      colors[idx * 3] = r;
+      colors[idx * 3 + 1] = g;
+      colors[idx * 3 + 2] = b;
       seeds[idx] = Math.random();
       sizeMuls[idx] = sizeMul;
       glyphs[idx] = glyphIdx;
-      bloomBoosts[idx] = bloomBoost;
+      bloomBoosts[idx] = bloom;
+      delays[idx] = delay;
       idx++;
     };
 
-    // 1. Visible warm wooden trunk underneath bottom pine skirt
-    for (let i = 0; i < trunkCount; i++) {
-      const t = i / trunkCount;
+    // 1. Crisp snowy-white ground disc beneath the tree & gift boxes
+    for (let i = 0; i < groundN; i++) {
+      const rad = 2.25 * Math.sqrt(Math.random());
       const a = Math.random() * Math.PI * 2;
-      const rad = 0.19 * (1.12 - t * 0.25);
-      const x = Math.cos(a) * rad;
-      const z = Math.sin(a) * rad;
-      const y = -1.82 + t * 0.62;
-      const shade = 0.45 + 0.55 * clamp(Math.cos(a + 0.9) * 0.5 + 0.5, 0, 1);
-      const bark = new THREE.Color(0.42 * shade, 0.25 * shade, 0.14 * shade);
-      pushGlyph(x, y, z, bark, i % 2 === 0 ? 9 : 10, 0.88, 0.0);
+      const shade = 0.72 + Math.random() * 0.24;
+      push(
+        Math.cos(a) * rad,
+        BASE_Y - 0.03,
+        Math.sin(a) * rad,
+        shade * 0.86,
+        shade * 0.93,
+        shade,
+        i % 3 === 0 ? 0 : 1,
+        0.78,
+        0.0,
+        rad * 0.14,
+      );
     }
 
-    // 2. 7-tier scalloped emerald pine needles with real 3D directional lighting!
-    for (let i = 0; i < needleCount; i++) {
-      // Bias slightly toward wider lower tiers so density stays visually uniform
-      const h = 1 - Math.sqrt(1 - (i + Math.random()) / needleCount);
-      const theta = Math.random() * Math.PI * 2;
-      const { r, droop } = spruceRadius(h, theta);
-      const shell = 0.82 + Math.random() * 0.18;
-      const x = Math.cos(theta) * r * shell;
-      const z = Math.sin(theta) * r * shell;
-      const y = -1.25 + h * 3.12 + droop;
-
-      // Tilted upward bough surface normal for realistic pine shading
-      const normal = new THREE.Vector3(Math.cos(theta) * 0.82, 0.57, Math.sin(theta) * 0.82).normalize();
-      const ndl = clamp(normal.dot(keyLight) * 0.55 + 0.45, 0, 1);
-      // Warm starlight glow near top tip + soft emerald ramp
-      const light = clamp(ndl * 0.82 + h * 0.24, 0, 1);
-      const col = sampleEmeraldRamp(light);
-      if (h > 0.86) col.lerp(this.primaryColor, (h - 0.86) * 3.2);
-
-      // Map lighting directly to ASCII needle density ramp: . , : ; = + x * %
-      const glyphIdx = Math.min(8, Math.floor(light * 9));
-      pushGlyph(x, y, z, col, glyphIdx, 0.85 + light * 0.2, 0.0);
+    // 2. Wooden trunk
+    for (let i = 0; i < trunkN; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = 0.16 * (0.75 + Math.random() * 0.3);
+      push(
+        Math.cos(a) * rad,
+        BASE_Y + Math.random() * 0.42,
+        Math.sin(a) * rad,
+        0.48,
+        0.3,
+        0.16,
+        7,
+        0.95,
+        0.0,
+        0.08,
+      );
     }
 
-    // 3. Swagged multi-color festoon lights draped tier by tier!
-    for (let i = 0; i < festoonCount; i++) {
-      const tier = Math.floor((i / festoonCount) * TIERS);
-      const u = ((i / festoonCount) * TIERS) % 1;
-      const theta = u * Math.PI * 2;
-      const swags = 5 + (TIERS - tier);
-      const sag = Math.abs(Math.sin(theta * swags * 0.5)) * 0.14;
-      const h = clamp((tier + 0.18) / TIERS, 0.03, 0.96);
-      const { r, droop } = spruceRadius(h, theta);
-      const rad = r * 1.03;
-      const x = Math.cos(theta) * rad;
-      const z = Math.sin(theta) * rad;
-      const y = -1.25 + h * 3.12 + droop - sag;
-
-      const c = BULB_PALETTE[(i + tier) % BULB_PALETTE.length];
-      pushGlyph(x, y, z, c, i % 3 === 0 ? 12 : 7, 1.08, 1.0);
+    // 3. Dense, vibrant green 5-tier Christmas Tree foliage!
+    for (let i = 0; i < bodyN; i++) {
+      const h = Math.pow(Math.random(), 0.84);
+      const a = Math.random() * Math.PI * 2;
+      const shell = 1 - Math.pow(Math.random(), 3) * 0.72;
+      const rad = pineRadius(h) * shell;
+      const k = Math.random();
+      // Rich vibrant emerald-pine green (never dark muddy black!)
+      const r = (18 + 38 * k) / 255;
+      const g = (118 + 122 * k) / 255;
+      const b = (30 + 46 * k) / 255;
+      const gIdx = 2 + Math.floor(k * 6); // - = + * x #
+      push(
+        Math.cos(a) * rad,
+        BASE_Y + 0.18 + h * TREE_H,
+        Math.sin(a) * rad,
+        r,
+        g,
+        b,
+        gIdx,
+        0.92,
+        0.0,
+        0.12 + h * 0.65,
+      );
     }
 
-    // 4. Festive glowing baubles (@, ●) + subtle photo-color accents
-    const extras = photoTints.length > 0 ? photoTints : BULB_PALETTE;
-    for (let i = 0; i < baubleCount; i++) {
-      const tier = i % TIERS;
-      const h = clamp((tier + 0.25 + Math.random() * 0.45) / TIERS, 0.06, 0.92);
-      const theta = (i * 2.39996) % (Math.PI * 2);
-      const { r, droop } = spruceRadius(h, theta);
-      const x = Math.cos(theta) * r * 1.05;
-      const z = Math.sin(theta) * r * 1.05;
-      const y = -1.25 + h * 3.12 + droop;
+    // 4. Bold Crimson Red Spiral Garland Ribbon (5.5 clean turns around outer boughs!)
+    for (let i = 0; i < garlandN; i++) {
+      const h = 0.06 + (i / garlandN) * 0.86;
+      const ang = h * 5.5 * Math.PI * 2;
+      const rad = pineRadius(h) * 1.045;
+      const jitterY = (Math.random() - 0.5) * 0.05;
+      const bright = 0.92 + Math.random() * 0.18;
+      push(
+        Math.cos(ang) * rad,
+        BASE_Y + 0.18 + h * TREE_H + jitterY,
+        Math.sin(ang) * rad,
+        0.95 * bright,
+        0.18 * bright,
+        0.22 * bright,
+        i % 4 === 0 ? 10 : 5,
+        1.12,
+        0.9,
+        0.62 + h * 0.35,
+      );
+    }
 
-      const c = i % 2 === 0 ? BULB_PALETTE[i % BULB_PALETTE.length] : extras[i % extras.length];
-      pushGlyph(x, y, z, c, i % 2 === 0 ? 13 : 15, 1.32, 1.0);
+    // 5. Clustered 3D Spherical Colorful Baubles hanging around the tree!
+    for (let b = 0; b < baubleCount; b++) {
+      const h = 0.1 + (b / baubleCount) * 0.78;
+      const a = (b * 2.39996) % (Math.PI * 2);
+      const rad = pineRadius(h) * 1.05;
+      const cx = Math.cos(a) * rad;
+      const cy = BASE_Y + 0.18 + h * TREE_H;
+      const cz = Math.sin(a) * rad;
+      const col = ORNAMENT_COLORS[b % ORNAMENT_COLORS.length];
+      for (let p = 0; p < ptsPerBauble; p++) {
+        const u = Math.random() * Math.PI * 2;
+        const v = Math.acos(2 * Math.random() - 1);
+        const br = 0.085;
+        push(
+          cx + Math.sin(v) * Math.cos(u) * br,
+          cy + Math.cos(v) * br,
+          cz + Math.sin(v) * Math.sin(u) * br,
+          col.r,
+          col.g,
+          col.b,
+          p % 3 === 0 ? 11 : 9,
+          1.05,
+          0.95,
+          0.8 + (b / baubleCount) * 0.25,
+        );
+      }
+    }
+
+    // 6. Six colorful 3D wrapped gift boxes with gold/red ribbons around the base!
+    for (let gi = 0; gi < GIFT_SPECS.length; gi++) {
+      const g = GIFT_SPECS[gi];
+      const radA = (g.deg * Math.PI) / 180;
+      const gcx = Math.cos(radA) * g.dist;
+      const gcy = BASE_Y + g.sy * 0.5;
+      const gcz = Math.sin(radA) * g.dist;
+      const boxCol = new THREE.Color(g.box);
+      const ribCol = new THREE.Color(g.ribbon);
+      const cyaw = Math.cos(g.yaw);
+      const syaw = Math.sin(g.yaw);
+
+      for (let p = 0; p < ptsPerGift; p++) {
+        const face = p % 6;
+        let lx = (Math.random() - 0.5) * g.sx;
+        let ly = (Math.random() - 0.5) * g.sy;
+        let lz = (Math.random() - 0.5) * g.sz;
+        if (face === 0) lx = g.sx * 0.5;
+        else if (face === 1) lx = -g.sx * 0.5;
+        else if (face === 2) ly = g.sy * 0.5;
+        else if (face === 3) ly = -g.sy * 0.5;
+        else if (face === 4) lz = g.sz * 0.5;
+        else lz = -g.sz * 0.5;
+
+        const isRibbon = Math.abs(lx) < g.sx * 0.14 || Math.abs(lz) < g.sz * 0.14;
+        const c = isRibbon ? ribCol : boxCol;
+        const rx = lx * cyaw + lz * syaw;
+        const rz = -lx * syaw + lz * cyaw;
+        push(
+          gcx + rx,
+          gcy + ly,
+          gcz + rz,
+          c.r,
+          c.g,
+          c.b,
+          isRibbon ? 5 : 7,
+          0.92,
+          isRibbon ? 0.55 : 0.0,
+          0.32 + gi * 0.08,
+        );
+      }
     }
 
     const geo = new THREE.BufferGeometry();
@@ -551,6 +621,7 @@ export class MagicShow {
     geo.setAttribute('aSizeMul', new THREE.BufferAttribute(sizeMuls, 1));
     geo.setAttribute('aGlyph', new THREE.BufferAttribute(glyphs, 1));
     geo.setAttribute('aBloomBoost', new THREE.BufferAttribute(bloomBoosts, 1));
+    geo.setAttribute('aDelay', new THREE.BufferAttribute(delays, 1));
 
     this.partMat = new THREE.ShaderMaterial({
       vertexShader: SHOW_VERTEX,
@@ -561,6 +632,7 @@ export class MagicShow {
         uTime: { value: this.elapsed },
         uShowAlpha: { value: this.showAlpha },
         uMorphOpen: { value: this.morphOpen },
+        uBuildTime: { value: this.buildTime },
         uTreeSpin: { value: this.treeSpin },
         uPixelRatio: { value: this.pixelRatio },
         uFingers: { value: this.fingerVecs },
@@ -582,11 +654,13 @@ export class MagicShow {
     this.smokeLife = 0.001;
     this.shockLife = 0.001;
     this.shakeEnergy = 1.0;
+    this.buildTime = 2.0;
   }
 
   triggerChristmasTree(): void {
     this.stage = 'tree';
     this.shockLife = 0.001;
+    this.buildTime = 0.0;
   }
 
   returnToBook(): void {
@@ -633,6 +707,7 @@ export class MagicShow {
   ): void {
     this.elapsed += dt;
     this.shakeEnergy *= 0.86;
+    this.buildTime = Math.min(3.0, this.buildTime + dt * 1.25);
 
     const targetShow = this.stage === 'book' ? 0 : 1;
     this.showAlpha = lerp(this.showAlpha, targetShow, clamp(dt * 3.6, 0, 1));
@@ -658,6 +733,7 @@ export class MagicShow {
       u.uTime.value = this.elapsed;
       u.uShowAlpha.value = this.showAlpha;
       u.uMorphOpen.value = this.morphOpen;
+      u.uBuildTime.value = this.buildTime;
       u.uTreeSpin.value = this.treeSpin;
       u.uHandVel.value.set(handVelX, handVelY);
     }
@@ -676,14 +752,11 @@ export class MagicShow {
       this.shockRing.visible = false;
     }
 
-    const treeForm = this.showAlpha * (1 - this.morphOpen);
-    this.crownStar.visible = treeForm > 0.25;
+    const treeForm = this.showAlpha * (1 - this.morphOpen) * clamp((this.buildTime - 0.55) / 0.5, 0, 1);
+    this.crownStar.visible = treeForm > 0.2;
     this.crownStar.rotation.z = this.elapsed * 0.7;
-    this.crownStar.scale.setScalar(clamp((treeForm - 0.25) / 0.75, 0, 1));
-    this.crownMat.opacity = clamp((treeForm - 0.25) / 0.75, 0, 1);
-
-    this.floorRings.visible = treeForm > 0.2;
-    this.floorMat.opacity = treeForm * 0.45;
+    this.crownStar.scale.setScalar(clamp((treeForm - 0.2) / 0.8, 0, 1));
+    this.crownMat.opacity = clamp((treeForm - 0.2) / 0.8, 0, 1);
 
     const posArr = this.heartPosAttr.array as Float32Array;
     const sizeArr = this.heartSizeAttr.array as Float32Array;
