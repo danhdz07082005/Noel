@@ -69,7 +69,7 @@ const scene = new BookScene(canvas, {
   onMagicEffect: (kind) => {
     if (kind === 'explode') {
       audio.playExplodeBurst();
-      audio.stopRevealLoop();
+      audio.startRevealLoop('wish');
       hud.setFinaleMessageVisible(false);
     } else if (kind === 'photo') {
       audio.playSnapChime();
@@ -77,14 +77,14 @@ const scene = new BookScene(canvas, {
     } else if (kind === 'heart') {
       audio.playSnapChime();
       audio.playSparkle();
-      audio.startRevealLoop();
+      audio.startRevealLoop('silent');
       hud.setFinaleMessageVisible(true);
     } else if (kind === 'tree') {
       audio.playSparkle();
-      audio.stopRevealLoop();
+      audio.startRevealLoop('silent');
       hud.setFinaleMessageVisible(false);
     } else {
-      audio.stopRevealLoop();
+      audio.startRevealLoop('wish');
       hud.setFinaleMessageVisible(false);
     }
   },
@@ -158,6 +158,7 @@ const openOverlay = mountOpenOverlay(openLayer, isGiftOnly, {
 
 function setMode(next: AppMode): void {
   mode = next;
+  scene.setCreateOffset(next === 'create');
   if (next === 'open') {
     openOverlay.show();
     createPanel.hide();
@@ -198,8 +199,9 @@ function enterPerform(): void {
   }
   fsm.reset();
   setMode('perform');
-  // Start Perform straight on the lush 5-tier 3D ASCII Christmas Tree + 6 Gift Boxes!
+  // Start Perform straight on the lush 7-tier 3D Christmas Tree + 7 Luxury Gift Boxes + Silent Night music box!
   scene.setShowStage('tree', true);
+  audio.startRevealLoop('silent');
 
   if (tracker.getStatus() === 'off') {
     void tracker.start().then((ok) => {
@@ -247,6 +249,11 @@ window.addEventListener('keydown', (e) => {
     hud.setPipVisible(config.mirrorEnabled && tracker.getStatus() === 'active');
   } else if (e.key === 'f' || e.key === 'F') {
     scene.toggleHeartStage();
+  } else if (e.key === 'm' || e.key === 'M') {
+    config.audioEnabled = !config.audioEnabled;
+    audio.setEnabled(config.audioEnabled);
+    createPanel.syncConfig(config);
+    showToast(config.audioEnabled ? '🎵 Đã bật hộp nhạc Noel' : '🔇 Đã tắt âm thanh', 1800);
   } else if (e.key === '1') {
     switchStyle('original');
   } else if (e.key === '2') {

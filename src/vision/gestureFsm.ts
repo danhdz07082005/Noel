@@ -4,7 +4,8 @@ import { OneEuroFilter } from '../utils/math';
 const SWIPE_THRESHOLD = 0.15;
 const SWIPE_COOLDOWN_MS = 850;
 const TILT_THRESHOLD = 0.36;
-const POSE_HOLD_MS = 220;
+const POSE_HOLD_MS = 360;
+const VELOCITY_LOCK_MS = 400;
 const FIST_GATHER_MS = 380;
 
 export class GestureFsm {
@@ -15,6 +16,7 @@ export class GestureFsm {
   private candidateFingers = -1;
   private candidateFingersSince = 0;
   private stableFingers = -1;
+  private velocityLockUntilMs = 0;
 
   private fistStartedMs = 0;
   private fistArmedExplode = false;
@@ -97,9 +99,6 @@ export class GestureFsm {
       this.candidateFingers = frame.fingerCount;
       this.candidateFingersSince = nowMs;
     }
-    if (nowMs - this.candidateFingersSince >= POSE_HOLD_MS) {
-      this.stableFingers = frame.fingerCount;
-    }
 
     const px = this.palmFilterX.filter(frame.palmX, nowMs);
     const py = this.palmFilterY.filter(frame.palmY, nowMs);
@@ -112,6 +111,14 @@ export class GestureFsm {
     const speed = Math.hypot(velX, velY);
     this.prevNdcX = palmNdcX;
     this.prevNdcY = palmNdcY;
+
+    // Velocity Lock: while waving fast horizontally to switch photos, lock mode switching for 400ms!
+    if (Math.abs(velX) > 0.045) {
+      this.velocityLockUntilMs = nowMs + VELOCITY_LOCK_MS;
+    }
+    if (nowMs >= this.velocityLockUntilMs && nowMs - this.candidateFingersSince >= POSE_HOLD_MS) {
+      this.stableFingers = frame.fingerCount;
+    }
 
     const candles = frame.fingertips.map((tip, i) => {
       const fx = this.tipFilters[i].x.filter(tip.x, nowMs);

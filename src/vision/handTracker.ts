@@ -220,32 +220,38 @@ export class HandTracker {
     if (this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
       ctx.save();
       ctx.scale(-1, 1);
-      ctx.filter = 'brightness(1.28) contrast(1.08)';
-      ctx.globalAlpha = 0.94;
+      ctx.filter = 'brightness(1.36) contrast(1.14)';
+      ctx.globalAlpha = 0.96;
       ctx.drawImage(this.videoEl, -width, 0, width, height);
       ctx.restore();
     }
 
-    if (!frame || frame.landmarks.length === 0) return;
+    if (frame && frame.landmarks.length > 0) {
+      ctx.strokeStyle = 'rgba(255, 217, 138, 0.88)';
+      ctx.lineWidth = 1.5;
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const pa = frame.landmarks[a];
+        const pb = frame.landmarks[b];
+        ctx.beginPath();
+        ctx.moveTo((1 - pa.x) * width, pa.y * height);
+        ctx.lineTo((1 - pb.x) * width, pb.y * height);
+        ctx.stroke();
+      }
 
-    ctx.strokeStyle = 'rgba(255, 217, 138, 0.85)';
-    ctx.lineWidth = 1.5;
-    for (const [a, b] of HAND_CONNECTIONS) {
-      const pa = frame.landmarks[a];
-      const pb = frame.landmarks[b];
-      ctx.beginPath();
-      ctx.moveTo((1 - pa.x) * width, pa.y * height);
-      ctx.lineTo((1 - pb.x) * width, pb.y * height);
-      ctx.stroke();
-    }
+      for (const tip of frame.fingertips) {
+        if (!tip.lit) continue;
+        ctx.fillStyle = '#fff5cc';
+        ctx.beginPath();
+        ctx.arc((1 - tip.x) * width, tip.y * height, 4.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-    // Highlight lit fingertip candles brightly
-    for (const tip of frame.fingertips) {
-      if (!tip.lit) continue;
-      ctx.fillStyle = '#fff5cc';
-      ctx.beginPath();
-      ctx.arc((1 - tip.x) * width, tip.y * height, 4.2, 0, Math.PI * 2);
-      ctx.fill();
+      // Live AI finger-count badge right on the PiP box so users know exactly what AI sees!
+      ctx.fillStyle = 'rgba(7, 12, 25, 0.78)';
+      ctx.fillRect(6, height - 24, 62, 18);
+      ctx.fillStyle = '#ffd98a';
+      ctx.font = '600 11px Segoe UI, sans-serif';
+      ctx.fillText(`${frame.fingerCount} ngón`, 13, height - 11);
     }
   }
 

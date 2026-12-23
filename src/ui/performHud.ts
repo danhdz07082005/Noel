@@ -66,7 +66,7 @@ export function mountPerformHud(
       pipBox.classList.toggle('hidden', !hasCamera || !showPip);
       pipReopen.classList.toggle('hidden', !hasCamera || showPip);
       helpBtn.classList.remove('hidden');
-      scheduleHideHint(16000);
+      scheduleHideHint(5200);
     },
     updateCameraHint: (hasCamera) => {
       camAvailable = hasCamera;

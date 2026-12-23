@@ -114,10 +114,10 @@ export const PALETTES: Record<PaletteId, PaletteSpec> = {
   champagne: {
     id: 'champagne',
     label: 'Vàng Đêm',
-    bg: '#060710',
+    bg: '#070c19',
     cover: '#3d101b',
-    primary: '#ffd98a',
-    secondary: '#d49442',
+    primary: '#dcc17e',
+    secondary: '#b88b3a',
     parchment: '#f4ecd8',
     snow: '#f8f2e4',
   },

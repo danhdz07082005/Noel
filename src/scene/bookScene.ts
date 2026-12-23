@@ -143,7 +143,8 @@ export class BookScene {
   private elapsed = 0;
   private loadSeq = 0;
   private lastImagesKey = '';
-  private moodBg = new THREE.Color('#060710');
+  private createPanelOpen = false;
+  private moodBg = new THREE.Color('#070c19');
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -156,13 +157,14 @@ export class BookScene {
       powerPreference: 'high-performance',
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.08;
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 45);
-    this.camera.position.set(0, 0.35, 6.2);
-    this.camera.lookAt(0, 0, 0);
+    this.camera.position.set(0, 0.25, 6.65);
+    this.camera.lookAt(0, 0.12, 0);
 
     this.scene.background = this.moodBg;
+    this.scene.fog = new THREE.FogExp2(0x070c19, 0.022);
     this.setupStudioLighting();
     this.bookGroup.rotation.x = -0.14;
     this.scene.add(this.bookGroup);
@@ -299,8 +301,8 @@ export class BookScene {
   private setupComposer(): void {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Ultra-refined selective bloom: zero glare/haze, crisp emerald pine & solid wrapped gifts!
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.18, 0.28, 0.98);
+    // Strict selective HDR bloom (threshold 1.0): zero washout on faces, emerald pine, or 3D star facets!
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.36, 1.0);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }
@@ -711,6 +713,10 @@ export class BookScene {
     }
   }
 
+  setCreateOffset(open: boolean): void {
+    this.createPanelOpen = open;
+  }
+
   returnToBook(): void {
     this.setShowStage('book');
   }
@@ -741,22 +747,24 @@ export class BookScene {
     this.flamePowAttr.needsUpdate = true;
     this.flameMat.uniforms.uTime.value = this.elapsed;
 
-    // Smooth book center offset: centered nicely when closed, shifted so spine stays centered when open!
+    // Smooth book center offset: shifts cleanly left when Create Panel is open on the right!
     const openAmt = this.frontCoverSheet.flip;
     const baseRotX = this.isFinale() ? -0.46 : -0.14;
-    this.bookGroup.position.x = lerp(-PAGE_W * 0.5, 0, openAmt);
+    const panelShift = this.createPanelOpen ? -0.92 : 0;
+    const targetBookX = lerp(-PAGE_W * 0.5, 0, openAmt) + panelShift;
+    this.bookGroup.position.x = lerp(this.bookGroup.position.x, targetBookX, clamp(dt * 6, 0, 1));
     this.bookGroup.rotation.y = lerp(this.bookGroup.rotation.y, this.handTiltX, clamp(dt * 5, 0, 1));
     this.bookGroup.rotation.x = lerp(this.bookGroup.rotation.x, baseRotX + this.handTiltY, clamp(dt * 4, 0, 1));
 
-    // Smooth camera lean-in on pinch / zoom or finale elevation + explosion micro-shake
+    // Balanced 16:9 / 16:10 camera framing so top star & all 7 gifts sit cleanly inside viewport!
     const shake = this.magic.getShakeOffset();
     const isShow = this.magic.getStage() !== 'book';
-    const targetCamZ = isShow ? 6.5 : this.isFinale() ? 6.6 : this.handZoom || this.mouseZoom ? 4.35 : 5.85;
-    const targetCamY = isShow ? 0.25 : this.isFinale() ? 0.85 : this.handZoom || this.mouseZoom ? 0.1 : 0.35;
+    const targetCamZ = isShow ? 6.65 : this.isFinale() ? 6.6 : this.handZoom || this.mouseZoom ? 4.35 : 5.85;
+    const targetCamY = isShow ? 0.22 : this.isFinale() ? 0.85 : this.handZoom || this.mouseZoom ? 0.1 : 0.35;
     this.camera.position.z = lerp(this.camera.position.z, targetCamZ, clamp(dt * 4.5, 0, 1));
     this.camera.position.y = lerp(this.camera.position.y, targetCamY, clamp(dt * 4.5, 0, 1)) + shake.y;
-    this.camera.position.x = Math.sin(this.elapsed * 0.25) * 0.12 + shake.x;
-    this.camera.lookAt(0, isShow ? 0.15 : this.isFinale() ? 0.45 : 0, 0);
+    this.camera.position.x = Math.sin(this.elapsed * 0.25) * 0.1 + shake.x;
+    this.camera.lookAt(0, isShow ? 0.12 : this.isFinale() ? 0.45 : 0, 0);
 
     // Keep deep velvety midnight sky so gold tree, jewels & hearts pop with high contrast!
     const baseBg = new THREE.Color(PALETTES[this.paletteId].bg);

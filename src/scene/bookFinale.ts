@@ -72,30 +72,18 @@ export class BookFinale {
   private primaryColor = new THREE.Color(0xffd98a);
 
   constructor() {
-    // Delicate golden paper-cut pine silhouette rising from the book spine
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0.85);
-    shape.lineTo(-0.22, 0.52);
-    shape.lineTo(-0.1, 0.52);
-    shape.lineTo(-0.32, 0.22);
-    shape.lineTo(-0.16, 0.22);
-    shape.lineTo(-0.42, -0.05);
-    shape.lineTo(0.42, -0.05);
-    shape.lineTo(0.16, 0.22);
-    shape.lineTo(0.32, 0.22);
-    shape.lineTo(0.1, 0.52);
-    shape.lineTo(0.22, 0.52);
-    shape.closePath();
-
-    const geo = new THREE.ShapeGeometry(shape);
+    // Delicate luminous golden spine ribbon (replaces flat 3-triangle pop-up for a luxury look!)
+    const ribbonGeo = new THREE.PlaneGeometry(0.036, 2.35);
     this.popupMat = new THREE.MeshBasicMaterial({
       color: 0xffd98a,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
-    this.popupMesh = new THREE.Mesh(geo, this.popupMat);
-    this.popupMesh.position.set(0, -0.15, 0.08);
+    this.popupMesh = new THREE.Mesh(ribbonGeo, this.popupMat);
+    this.popupMesh.position.set(0, 0, 0.04);
     this.group.add(this.popupMesh);
 
     // Radiant crowning HDR star at top of Christmas Tree of Light

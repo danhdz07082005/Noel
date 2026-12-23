@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { clamp, lerp } from '../utils/math';
 import { LuxuryOrnaments } from './luxuryOrnaments';
 
@@ -44,6 +45,7 @@ const SHOW_VERTEX = /* glsl */ `
   uniform float uMorphOpen;
   uniform float uPhotoFocus;
   uniform float uHeartAmt;
+  uniform float uAnticipate;
   uniform float uBuildTime;
   uniform float uTreeSpin;
   uniform float uPixelRatio;
@@ -59,15 +61,18 @@ const SHOW_VERTEX = /* glsl */ `
   varying float vSparkle;
 
   void main() {
-    // 1. Dreamy Starfield Backdrop (kept strictly BEHIND the photos: z <= 0.6, never blocking faces!)
-    float t = uTime * (0.45 + fract(aSeed * 4.3) * 0.35) + aSeed * 6.28318;
+    // 1. Three-Layer Depth Starfield strictly BEHIND photos (with natural dark pocket behind center photo!)
+    float layerId = fract(aSeed * 3.17);
+    float speedMul = mix(0.22, 0.55, layerId);
+    float t = uTime * speedMul + aSeed * 6.28318;
+    float zLayer = mix(-4.8, -1.2, layerId);
     vec3 burstPos = vec3(
-      aBurstVel.x * 4.6 + sin(t + aSeed * 9.0) * 0.45,
-      aBurstVel.y * 3.1 + cos(t * 0.9 + aSeed * 7.0) * 0.38,
-      -abs(aBurstVel.z) * 3.2 - 0.6 + sin(t * 0.8 - aSeed * 11.0) * 0.3
+      aBurstVel.x * 5.0 + sin(t + aSeed * 9.0) * 0.42,
+      aBurstVel.y * 3.3 + cos(t * 0.85 + aSeed * 7.0) * 0.36,
+      zLayer + sin(t * 0.7 - aSeed * 11.0) * 0.28
     );
 
-    // 2. Lush 7-tier Deep Evergreen Christmas Tree (unified right-handed +Y rotation!)
+    // 2. Lush 7-tier Deep Midnight-Evergreen Christmas Tree (unified right-handed +Y rotation)
     float cs = cos(uTreeSpin);
     float sn = sin(uTreeSpin);
     vec3 treePos = vec3(
@@ -79,7 +84,7 @@ const SHOW_VERTEX = /* glsl */ `
     float openEase = uMorphOpen * uMorphOpen * (3.0 - 2.0 * uMorphOpen);
     vec3 pos = mix(treePos, burstPos, openEase);
 
-    // 3. Sculpted Silky 3D Heart of Light (realistic lub-dub heartbeat + gentle regal sway)
+    // 3. Sculpted 3D Crystal Heart (realistic lub-dub heartbeat + gentle regal sway)
     float heartEase = uHeartAmt * uHeartAmt * (3.0 - 2.0 * uHeartAmt);
     float bt = mod(uTime * 1.15, 1.0);
     float lub = exp(-pow((bt - 0.14) * 14.0, 2.0)) * 0.06;
@@ -88,29 +93,23 @@ const SHOW_VERTEX = /* glsl */ `
     float hAngle = sin(uTime * 0.42) * 0.34;
     float hcs = cos(hAngle);
     float hsn = sin(hAngle);
-    vec3 drift = vec3(
-      sin(uTime * 1.2 + aSeed * 25.0),
-      cos(uTime * 1.0 + aSeed * 19.0),
-      sin(uTime * 0.8 + aSeed * 31.0)
-    ) * (0.014 + step(0.90, aSeed) * 0.045);
-    vec3 heartPos = vec3(
+    vec3 rotHeart = vec3(
       aHeartPos.x * hcs + aHeartPos.z * hsn,
       aHeartPos.y,
       -aHeartPos.x * hsn + aHeartPos.z * hcs
-    ) * beat + drift;
+    );
+    vec3 drift = vec3(
+      sin(uTime * 1.1 + aSeed * 25.0),
+      cos(uTime * 0.95 + aSeed * 19.0),
+      sin(uTime * 0.8 + aSeed * 31.0)
+    ) * (0.012 + step(0.90, aSeed) * 0.04);
+    vec3 heartPos = rotHeart * beat + drift;
     pos = mix(pos, heartPos, heartEase);
 
-    // 5-Fingertip subtle wind swirl
-    if (uShowAlpha > 0.05 && heartEase < 0.7 && uPhotoFocus < 0.5) {
-      for (int i = 0; i < 5; i++) {
-        if (uFingerPow[i] > 0.05) {
-          vec3 toF = uFingers[i] - pos;
-          float d = length(toF) + 0.001;
-          float reach = exp(-d * 0.85) * uFingerPow[i] * (1.0 - heartEase);
-          vec3 tangent = normalize(vec3(-toF.y, toF.x, toF.z * 0.35) + vec3(0.001));
-          pos += tangent * (reach * 0.36) + vec3(uHandVel.x, uHandVel.y, 0.0) * (reach * 2.2);
-        }
-      }
+    // Subtle anticipation pull-in before major morphs + gentle hand velocity breeze
+    pos *= (1.0 - uAnticipate * 0.12);
+    if (uShowAlpha > 0.05 && uPhotoFocus < 0.5) {
+      pos.xy += uHandVel * (0.35 + fract(aSeed * 5.1) * 0.45) * (0.35 + openEase * 0.65);
     }
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
@@ -119,28 +118,42 @@ const SHOW_VERTEX = /* glsl */ `
     float buildReveal = smoothstep(aDelay - 0.12, aDelay + 0.25, uBuildTime);
     float reveal = mix(buildReveal, 1.0, max(openEase, heartEase));
 
-    float twinkle = 0.78 + 0.22 * sin(uTime * 3.8 + aSeed * 37.0);
-    float treeSz = 14.5 * aSizeMul;
-    float starSz = mix(4.2, 10.5, step(0.88, aSeed)) * (0.7 + fract(aSeed * 5.7) * 0.6);
-    float heartSz = mix(8.5, 13.5, step(0.88, aSeed)) * (0.8 + fract(aSeed * 7.3) * 0.4);
+    float twinkle = 0.78 + 0.22 * sin(uTime * 3.6 + aSeed * 37.0);
+    float treeSz = 13.4 * aSizeMul;
+    float starSz = mix(3.5, 9.8, step(0.88, aSeed)) * (0.65 + layerId * 0.55);
+    // 3D Heart depth-aware particle sizing: closer front particles slightly larger & softer than far back!
+    float heartDepth = clamp((rotHeart.z + 1.1) / 2.2, 0.0, 1.0);
+    float heartSz = mix(9.2, 15.2, heartDepth) * (0.82 + fract(aSeed * 7.3) * 0.36);
     float sz = mix(mix(treeSz, starSz, openEase), heartSz, heartEase);
-    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 1.8, 20.0);
+    gl_PointSize = clamp((sz * uPixelRatio) / max(-mvPos.z, 1.2), 1.8, 22.0);
 
-    // Rich 3D shading for evergreen pine + golden starfield transformation during EXPLODE/PHOTO!
-    float zDepth = clamp(1.12 - (-mvPos.z - 5.8) * 0.14, 0.52, 1.12);
-    vec3 starCol = mix(uAccent, vec3(1.0, 0.96, 0.88), fract(aSeed * 13.7));
+    // Deep Midnight Evergreen shading + Golden Starfield + 3D Depth/Fresnel Crystal Heart!
+    float zDepth = clamp(1.08 - (-mvPos.z - 6.0) * 0.14, 0.48, 1.08);
+    vec3 starCol = mix(uAccent, vec3(1.0, 0.95, 0.85), fract(aSeed * 13.7));
     vec3 treeOrStar = mix(aColor, starCol * twinkle, openEase);
-    vec3 baseCol = mix(treeOrStar, aHeartColor, heartEase);
-    float bloomAmt = mix(mix(aBloomBoost, step(0.88, aSeed) * 0.55, openEase), step(0.86, aSeed) * 0.55 + 0.1, heartEase);
-    vColor = baseCol * zDepth * mix(1.0, 1.28 * twinkle, bloomAmt);
 
-    // Keep starfield delicate & non-intrusive behind photos (especially during PHOTO closeup!)
-    float starFade = mix(0.46, 0.22, uPhotoFocus) * (0.35 + 0.65 * step(0.55, aSeed));
-    float modeAlpha = mix(mix(1.0, starFade, openEase), 0.68, heartEase);
+    // 3D Heart Depth + Fresnel Rim Shading (back deep ruby #6e0a26 -> front rose #ff4f81 -> rim #ffd8e4)
+    float heartRim = smoothstep(0.75, 1.48, length(rotHeart.xy - vec2(0.0, 0.22)));
+    vec3 hBack = vec3(0.43, 0.04, 0.15);
+    vec3 hFront = vec3(0.98, 0.29, 0.49);
+    vec3 hRim = vec3(1.0, 0.84, 0.89);
+    vec3 heartVolCol = mix(hBack, hFront, heartDepth);
+    heartVolCol = mix(heartVolCol, hRim, heartRim * 0.58 * (0.4 + 0.6 * heartDepth));
+    heartVolCol = mix(heartVolCol, aHeartColor, step(0.88, aSeed) * 0.85);
+
+    vec3 baseCol = mix(treeOrStar, heartVolCol, heartEase);
+    float bloomAmt = mix(mix(aBloomBoost, step(0.90, aSeed) * 0.45, openEase), heartRim * 0.35 + step(0.88, aSeed) * 0.45, heartEase);
+    vColor = baseCol * zDepth * mix(1.0, 1.24 * twinkle, bloomAmt);
+
+    // Create a clean darker visual pocket directly behind the center photo in EXPLODE/PHOTO!
+    float centerDist = length(pos.xy * vec2(0.75, 0.62));
+    float photoPocket = smoothstep(0.55, 1.85, centerDist);
+    float starFade = mix(0.44, 0.16, uPhotoFocus) * mix(0.25, 1.0, photoPocket) * (0.32 + 0.68 * step(0.52, aSeed));
+    float modeAlpha = mix(mix(0.92, starFade, openEase), mix(0.46, 0.78, heartDepth), heartEase);
     vAlpha = clamp(uShowAlpha * reveal * modeAlpha, 0.0, 1.0);
     vGlyph = aGlyph;
     vOrbMix = max(heartEase, openEase);
-    vSparkle = step(0.88, aSeed);
+    vSparkle = step(0.89, aSeed);
   }
 `;
 
@@ -161,13 +174,13 @@ const SHOW_FRAGMENT = /* glsl */ `
     vec2 uv = vec2((slot + gl_PointCoord.x) / uGlyphCount, 1.0 - gl_PointCoord.y);
     float glyphMask = texture2D(uAtlas, uv).a;
 
-    // Silky velvet radial bokeh orb + delicate 4-point star glint for Starfield & Heart modes
+    // Silky velvet radial bokeh orb (soft exp(-d^2 * 5.8) removes harsh sand grain!) + star glint
     vec2 p = gl_PointCoord - vec2(0.5);
     float d = length(p);
-    float orbCore = exp(-d * d * 11.0);
-    float orbHalo = exp(-d * d * 4.5) * 0.45;
-    float starRays = (exp(-abs(p.x) * 24.0) * exp(-abs(p.y) * 5.0) + exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 5.0)) * 0.45 * vSparkle;
-    float orbMask = clamp(orbCore + orbHalo + starRays, 0.0, 1.0) * smoothstep(0.5, 0.34, d);
+    float orbCore = exp(-d * d * 7.5);
+    float orbHalo = exp(-d * d * 3.8) * 0.45;
+    float starRays = (exp(-abs(p.x) * 24.0) * exp(-abs(p.y) * 5.0) + exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 5.0)) * 0.42 * vSparkle;
+    float orbMask = clamp(orbCore + orbHalo + starRays, 0.0, 1.0) * smoothstep(0.5, 0.32, d);
 
     float mask = mix(glyphMask, orbMask, vOrbMix);
     if (mask < 0.03) discard;
@@ -214,11 +227,12 @@ const PHOTO_VERTEX = /* glsl */ `
   }
 `;
 
-// Real-time GPU Catmull-Rom Bicubic + Contrast-Adaptive Sharpening (CAS)
-// Prevents pixelation & blur when scaling/zooming personal photos to any size!
+// Real-time GPU Strictly-Positive Cubic B-Spline + Contrast-Adaptive Sharpening (CAS)
+// Zero negative-weight artifacts on high-contrast real photos!
 const PHOTO_FRAGMENT = /* glsl */ `
   uniform sampler2D uTex;
   uniform vec2 uTexel;
+  uniform float uFlash;
   varying vec2 vUv;
 
   void main() {
@@ -228,21 +242,23 @@ const PHOTO_FRAGMENT = /* glsl */ `
     vec2 i = floor(pos);
     vec2 f2 = f * f;
     vec2 f3 = f2 * f;
+    vec2 invF = 1.0 - f;
 
-    vec2 w0 = f2 - 0.5 * (f3 + f);
-    vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
-    vec2 w3 = 0.5 * (f3 - f2);
-    vec2 w2 = 1.0 - w0 - w1 - w3;
+    // Strictly-positive Cubic B-Spline basis weights on [0, 1]
+    vec2 w0 = (invF * invF * invF) / 6.0;
+    vec2 w1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
+    vec2 w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
+    vec2 w3 = f3 / 6.0;
 
     vec2 s0 = w0 + w1;
     vec2 s1 = w2 + w3;
-    vec2 f0 = w1 / max(s0, vec2(0.0001));
-    vec2 f1 = w3 / max(s1, vec2(0.0001));
+    vec2 f0 = w1 / s0;
+    vec2 f1 = w3 / s1;
 
     vec2 t0 = (i - 0.5 + f0) * uTexel;
     vec2 t1 = (i + 1.5 + f1) * uTexel;
 
-    vec3 bicubic =
+    vec3 smoothCol =
       (texture2D(uTex, vec2(t0.x, t0.y)).rgb * s0.x + texture2D(uTex, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y +
       (texture2D(uTex, vec2(t0.x, t1.y)).rgb * s0.x + texture2D(uTex, vec2(t1.x, t1.y)).rgb * s1.x) * s1.y;
 
@@ -250,22 +266,22 @@ const PHOTO_FRAGMENT = /* glsl */ `
     vec3 s = texture2D(uTex, vUv + vec2(0.0,  uTexel.y)).rgb;
     vec3 e = texture2D(uTex, vUv + vec2( uTexel.x, 0.0)).rgb;
     vec3 w = texture2D(uTex, vUv + vec2(-uTexel.x, 0.0)).rgb;
-    vec3 mn = min(bicubic, min(min(n, s), min(e, w)));
-    vec3 mx = max(bicubic, max(max(n, s), max(e, w)));
+    vec3 mn = min(smoothCol, min(min(n, s), min(e, w)));
+    vec3 mx = max(smoothCol, max(max(n, s), max(e, w)));
     vec3 contrast = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
-    vec3 weight = -0.15 * sqrt(contrast);
-    vec3 sharp = clamp((bicubic + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+    vec3 weight = -0.18 * sqrt(contrast);
+    vec3 sharp = clamp((smoothCol + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
 
-    // Subtle cap <= 0.90 so faces never trigger HDR bloom blowout!
-    gl_FragColor = vec4(sharp * 0.90, 1.0);
+    vec3 lit = mix(sharp * 0.90, vec3(1.0, 0.95, 0.84), uFlash * 0.28);
+    gl_FragColor = vec4(lit, 1.0);
   }
 `;
 
 export type ShowStage = 'tree' | 'explode' | 'photo' | 'heart' | 'book';
 
-const BASE_Y = -1.64;
-const TREE_H = 3.35;
-const TREE_R = 1.54;
+const BASE_Y = -1.48;
+const TREE_H = 3.08;
+const TREE_R = 1.42;
 const TIERS = 7;
 
 function pineRadius(h: number, ang = 0): number {
@@ -316,6 +332,8 @@ export class MagicShow {
   private morphOpen = 0;
   private photoFocus = 0;
   private heartAmt = 0;
+  private anticipate = 0;
+  private photoFlash = 0;
   private buildTime = 3.0;
   private treeSpin = 0;
   private smokeLife = 1;
@@ -418,11 +436,14 @@ export class MagicShow {
     if (next === 'explode') {
       this.smokeLife = 0.001;
       this.shockLife = 0.001;
-      this.shakeEnergy = 0.75;
-    } else if (next === 'tree' && this.stage === 'book') {
-      this.buildTime = 0.0;
+      this.shakeEnergy = 0.6;
+      this.anticipate = 1.0;
+    } else if (next === 'tree') {
+      this.buildTime = 0.25;
+      this.anticipate = 0.7;
     } else if (next === 'heart') {
       this.shockLife = 0.001;
+      this.anticipate = 1.0;
     }
     this.stage = next;
   }
@@ -449,32 +470,22 @@ export class MagicShow {
 
     const borderColor = new THREE.Color(borderHex);
     const photoGeo = new THREE.PlaneGeometry(1.08, 1.35);
-    const frameGeo = new THREE.PlaneGeometry(1.18, 1.46);
+    // Sleek 3D beveled RoundedBoxGeometry gold frame (thin ~3% rim, zero z-fighting!)
+    const frameGeo = new RoundedBoxGeometry(1.14, 1.41, 0.024, 3, 0.012);
 
     textures.forEach((tex) => {
       const holder = new THREE.Group();
 
-      // Metallic champagne-gold border frame (catches subtle studio sheen!) + dark burgundy backing
       const borderMat = new THREE.MeshStandardMaterial({
         color: borderColor,
-        metalness: 0.84,
+        metalness: 0.86,
         roughness: 0.24,
-        envMapIntensity: 1.25,
-        side: THREE.FrontSide,
+        envMapIntensity: 1.35,
       });
       const borderMesh = new THREE.Mesh(frameGeo.clone(), borderMat);
-      borderMesh.position.z = -0.008;
       holder.add(borderMesh);
 
-      const backMat = new THREE.MeshBasicMaterial({
-        color: 0x2a0f19,
-        side: THREE.BackSide,
-      });
-      const backMesh = new THREE.Mesh(frameGeo.clone(), backMat);
-      backMesh.position.z = -0.012;
-      holder.add(backMesh);
-
-      // Crisp photo face with GPU Catmull-Rom Bicubic + CAS sharpening (zero blur/pixelation on zoom!)
+      // Crisp photo face seated cleanly in front of the RoundedBox (z = +0.015, zero edge kink!)
       const imgObj = tex.image as { width?: number; height?: number } | undefined;
       const tw = imgObj?.width || 1024;
       const th = imgObj?.height || 1280;
@@ -484,10 +495,13 @@ export class MagicShow {
         uniforms: {
           uTex: { value: tex },
           uTexel: { value: new THREE.Vector2(1 / tw, 1 / th) },
+          uFlash: { value: 0 },
         },
         side: THREE.FrontSide,
       });
       const photoMesh = new THREE.Mesh(photoGeo.clone(), photoMat);
+      photoMesh.position.z = 0.015;
+      photoMesh.name = 'photoFace';
       holder.add(photoMesh);
 
       holder.visible = false;
@@ -655,31 +669,30 @@ export class MagicShow {
       push(Math.cos(a) * rad, BASE_Y + Math.random() * 0.42, Math.sin(a) * rad, 0.48, 0.3, 0.16, 7, 0.95, 0.0, 0.08);
     }
 
-    // 3. Ultra-Dense 44k-Point 7-Tier Rich Deep Christmas Evergreen Pine (NO chalky mint blowout!)
+    // 3. Three-Layer Midnight Champagne Deep Evergreen Pine (core #072e1b -> mid #105641 -> tips #1f7a52, zero bloom!)
     for (let i = 0; i < bodyN; i++) {
       const h = Math.pow(Math.random(), 0.84);
       const a = Math.random() * Math.PI * 2;
-      const shell = 1 - Math.pow(Math.random(), 4.2) * 0.55;
+      const shell = 1 - Math.pow(Math.random(), 4.2) * 0.58;
       const rad = pineRadius(h, a) * shell;
-      const droop = -0.065 * shell * (1 - h);
+      const droop = -0.06 * shell * (1 - h);
       const k = Math.random();
-      const snowTip = shell > 0.96 && ((h * TIERS) % 1) < 0.16 && k > 0.74;
+      const snowTip = shell > 0.965 && ((h * TIERS) % 1) < 0.14 && k > 0.78;
       if (snowTip) {
-        push(Math.cos(a) * rad, BASE_Y + 0.18 + h * TREE_H + droop, Math.sin(a) * rad, 0.82, 0.92, 0.98, 11, 0.85, 0.08, 0.12 + h * 0.65);
+        push(Math.cos(a) * rad, BASE_Y + 0.16 + h * TREE_H + droop, Math.sin(a) * rad, 0.76, 0.88, 0.95, 11, 0.8, 0.0, 0.12 + h * 0.65);
       } else {
-        // True deep-to-rich Christmas evergreen (#063b1c inside -> #188c42 outer tips, never pale mint!)
-        const tierShade = 0.68 + 0.32 * (1 - ((h * TIERS) % 1));
-        const lit = (0.38 + shell * 0.62) * tierShade;
+        const tierShade = 0.62 + 0.38 * (1 - ((h * TIERS) % 1));
+        const lit = (0.34 + shell * 0.66) * tierShade;
         const fullerGlyph = 5 + Math.floor(k * 5);
         push(
           Math.cos(a) * rad,
-          BASE_Y + 0.18 + h * TREE_H + droop,
+          BASE_Y + 0.16 + h * TREE_H + droop,
           Math.sin(a) * rad,
-          ((8 + 18 * k) * lit) / 255,
-          ((96 + 86 * k) * lit) / 255,
-          ((22 + 34 * k) * lit) / 255,
+          ((7 + 16 * k) * lit) / 255,
+          ((78 + 72 * k) * lit) / 255,
+          ((38 + 44 * k) * lit) / 255,
           fullerGlyph,
-          1.08,
+          1.02,
           0.0,
           0.12 + h * 0.65,
         );
@@ -742,6 +755,7 @@ export class MagicShow {
         uMorphOpen: { value: this.morphOpen },
         uPhotoFocus: { value: this.photoFocus },
         uHeartAmt: { value: this.heartAmt },
+        uAnticipate: { value: this.anticipate },
         uBuildTime: { value: this.buildTime },
         uTreeSpin: { value: this.treeSpin },
         uPixelRatio: { value: this.pixelRatio },
@@ -766,6 +780,7 @@ export class MagicShow {
     this.selectedPhotoIdx = (this.selectedPhotoIdx + delta + n) % n;
     const step = (Math.PI * 2) / n;
     this.targetOrbitAngle -= delta * step;
+    this.photoFlash = 1.0;
     return this.selectedPhotoIdx;
   }
 
@@ -805,6 +820,8 @@ export class MagicShow {
     this.morphOpen = lerp(this.morphOpen, targetOpen, clamp(dt * 4.2, 0, 1));
     this.photoFocus = lerp(this.photoFocus, targetPhoto, clamp(dt * 5.0, 0, 1));
     this.heartAmt = lerp(this.heartAmt, targetHeart, clamp(dt * 4.0, 0, 1));
+    this.anticipate = lerp(this.anticipate, 0, clamp(dt * 6.5, 0, 1));
+    this.photoFlash = lerp(this.photoFlash, 0, clamp(dt * 5.5, 0, 1));
     this.treeSpin += dt * (this.stage === 'tree' ? 0.42 : 0.15);
 
     // Smoothly spring-glide the selected photo right to center-front (never snaps back!)
@@ -825,6 +842,7 @@ export class MagicShow {
       u.uMorphOpen.value = this.morphOpen;
       u.uPhotoFocus.value = this.photoFocus;
       u.uHeartAmt.value = this.heartAmt;
+      u.uAnticipate.value = this.anticipate;
       u.uBuildTime.value = this.buildTime;
       u.uTreeSpin.value = this.treeSpin;
       u.uHandVel.value.set(handVelX, handVelY);
@@ -859,30 +877,34 @@ export class MagicShow {
       this.buildTime,
     );
 
-    // Animate 1–5 Personal Photos:
-    // - TREE: hang like glowing gilded Polaroid ornaments spirally around the Christmas Tree!
-    // - EXPLODE: bloom into front-center spring carousel (tilt wrist / swipe to switch!)
-    // - PHOTO: zoom razor-sharp right to center-front
+    // Animate 1–5 Personal Photos with crisp scale hierarchy (TREE -> EXPLODE 0.88x -> PHOTO 1.48x!)
     const n = this.photoFrames.length;
     if (n > 0) {
+      for (let i = 0; i < n; i++) {
+        const face = this.photoFrames[i].getObjectByName('photoFace') as THREE.Mesh | undefined;
+        if (face && face.material instanceof THREE.ShaderMaterial) {
+          face.material.uniforms.uFlash.value = i === this.selectedPhotoIdx ? this.photoFlash : 0;
+        }
+      }
+
       if (this.stage === 'tree') {
         const tcs = Math.cos(this.treeSpin);
         const tsn = Math.sin(this.treeSpin);
         for (let i = 0; i < n; i++) {
           const frame = this.photoFrames[i];
           frame.visible = true;
-          const h = 0.22 + ((i + 0.5) / n) * 0.56;
+          const h = 0.22 + ((i + 0.5) / n) * 0.54;
           const baseAng = (i / n) * Math.PI * 2 + 0.5;
-          const rad = pineRadius(h, baseAng) + 0.28;
+          // Push outside foliage (+0.36) so pine needles never pierce the photo!
+          const rad = pineRadius(h, baseAng) + 0.36;
           const bx = Math.cos(baseAng) * rad;
           const bz = Math.sin(baseAng) * rad;
-          // Exact same right-handed +Y rotation as tree, ornaments, gifts & star!
           const tx = bx * tcs + bz * tsn;
           const tz = -bx * tsn + bz * tcs;
-          const ty = BASE_Y + 0.22 + h * TREE_H + Math.sin(this.elapsed * 1.4 + i) * 0.04;
+          const ty = BASE_Y + 0.18 + h * TREE_H + Math.sin(this.elapsed * 1.4 + i) * 0.04;
           frame.position.lerp(new THREE.Vector3(tx, ty, tz), clamp(dt * 6, 0, 1));
-          frame.lookAt(tx * 2.2, ty + 0.15, tz * 2.2);
-          frame.scale.lerp(new THREE.Vector3(0.38, 0.38, 0.38), clamp(dt * 6, 0, 1));
+          frame.lookAt(camera.position);
+          frame.scale.lerp(new THREE.Vector3(0.46, 0.46, 0.46), clamp(dt * 6, 0, 1));
         }
       } else if (this.stage === 'explode') {
         const step = (Math.PI * 2) / n;
@@ -890,13 +912,13 @@ export class MagicShow {
           const frame = this.photoFrames[i];
           frame.visible = true;
           const a = this.orbitAngle + i * step;
-          const x = Math.sin(a) * 2.55;
-          const z = Math.cos(a) * 2.55;
-          const y = Math.sin(this.elapsed * 1.2 + i) * 0.2;
+          const isFront = i === this.selectedPhotoIdx;
+          const x = Math.sin(a) * 2.45;
+          const z = isFront ? 2.15 : Math.cos(a) * 1.65 - 0.55;
+          const y = 0.12 + Math.sin(this.elapsed * 1.2 + i) * 0.16;
           frame.position.lerp(new THREE.Vector3(x, y, z), clamp(dt * 6.5, 0, 1));
           frame.lookAt(camera.position);
-          const isFront = i === this.selectedPhotoIdx;
-          const s = isFront ? 1.32 : z > 0 ? 0.82 : 0.56;
+          const s = isFront ? 0.92 : 0.54;
           frame.scale.lerp(new THREE.Vector3(s, s, s), clamp(dt * 6.5, 0, 1));
         }
       } else if (this.stage === 'photo') {
@@ -904,8 +926,8 @@ export class MagicShow {
           const frame = this.photoFrames[i];
           if (i === this.selectedPhotoIdx) {
             frame.visible = true;
-            frame.position.lerp(new THREE.Vector3(0, 0.06, 2.55), clamp(dt * 7, 0, 1));
-            frame.scale.lerp(new THREE.Vector3(1.58, 1.58, 1.58), clamp(dt * 7, 0, 1));
+            frame.position.lerp(new THREE.Vector3(0, 0.14, 2.55), clamp(dt * 7, 0, 1));
+            frame.scale.lerp(new THREE.Vector3(1.48, 1.48, 1.48), clamp(dt * 7, 0, 1));
             frame.lookAt(camera.position);
           } else {
             frame.scale.lerp(new THREE.Vector3(0.001, 0.001, 0.001), clamp(dt * 8, 0, 1));

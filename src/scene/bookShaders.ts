@@ -103,8 +103,7 @@ export const PAGE_FRAGMENT = /* glsl */ `
     return 5.0 / 16.0;
   }
 
-  // Fast 9-tap Catmull-Rom Bicubic + Contrast-Adaptive Sharpening (CAS)
-  // Keeps original photos razor-sharp & smooth like vector art at any zoom level!
+  // Strictly-positive Cubic B-Spline + Contrast-Adaptive Sharpening (CAS)
   vec3 sampleBicubicCAS(sampler2D tex, vec2 uv, vec2 texel) {
     vec2 texSize = 1.0 / max(texel, vec2(0.0001));
     vec2 pos = uv * texSize - 0.5;
@@ -112,34 +111,34 @@ export const PAGE_FRAGMENT = /* glsl */ `
     vec2 i = floor(pos);
     vec2 f2 = f * f;
     vec2 f3 = f2 * f;
+    vec2 invF = 1.0 - f;
 
-    vec2 w0 = f2 - 0.5 * (f3 + f);
-    vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
-    vec2 w3 = 0.5 * (f3 - f2);
-    vec2 w2 = 1.0 - w0 - w1 - w3;
+    vec2 w0 = (invF * invF * invF) / 6.0;
+    vec2 w1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
+    vec2 w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
+    vec2 w3 = f3 / 6.0;
 
     vec2 s0 = w0 + w1;
     vec2 s1 = w2 + w3;
-    vec2 f0 = w1 / max(s0, vec2(0.0001));
-    vec2 f1 = w3 / max(s1, vec2(0.0001));
+    vec2 f0 = w1 / s0;
+    vec2 f1 = w3 / s1;
 
     vec2 t0 = (i - 0.5 + f0) * texel;
     vec2 t1 = (i + 1.5 + f1) * texel;
 
-    vec3 bicubic =
+    vec3 smoothCol =
       (texture2D(tex, vec2(t0.x, t0.y)).rgb * s0.x + texture2D(tex, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y +
       (texture2D(tex, vec2(t0.x, t1.y)).rgb * s0.x + texture2D(tex, vec2(t1.x, t1.y)).rgb * s1.x) * s1.y;
 
-    // Contrast-Adaptive Micro-Sharpening (CAS) — crisp edges without ringing halos!
     vec3 n = texture2D(tex, uv + vec2(0.0, -texel.y)).rgb;
     vec3 s = texture2D(tex, uv + vec2(0.0,  texel.y)).rgb;
     vec3 e = texture2D(tex, uv + vec2( texel.x, 0.0)).rgb;
     vec3 w = texture2D(tex, uv + vec2(-texel.x, 0.0)).rgb;
-    vec3 mn = min(bicubic, min(min(n, s), min(e, w)));
-    vec3 mx = max(bicubic, max(max(n, s), max(e, w)));
+    vec3 mn = min(smoothCol, min(min(n, s), min(e, w)));
+    vec3 mx = max(smoothCol, max(max(n, s), max(e, w)));
     vec3 contrast = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
-    vec3 weight = -0.14 * sqrt(contrast);
-    vec3 cas = (bicubic + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+    vec3 weight = -0.16 * sqrt(contrast);
+    vec3 cas = (smoothCol + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
     return clamp(cas, 0.0, 1.0);
   }
 
