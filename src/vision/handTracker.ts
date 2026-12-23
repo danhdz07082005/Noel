@@ -128,29 +128,44 @@ export class HandTracker {
 
     this.setStatus('loading', 'Đang xin quyền webcam...');
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
-        audio: false,
-      });
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+          audio: false,
+        });
+      } catch {
+        // Fallback for Windows USB/virtual webcams that reject ideal/facingMode constraints
+        this.stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       this.videoEl.srcObject = this.stream;
       await this.videoEl.play();
     } catch (err) {
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        this.setStatus('denied', 'Đã từ chối camera — điều khiển bằng chuột/phím.');
+        this.setStatus('denied', 'Bị chặn quyền camera (kiểm tra Windows Privacy > Camera).');
+      } else if (name === 'NotReadableError') {
+        this.setStatus('unavailable', 'Camera đang bị ứng dụng khác chiếm dụng.');
       } else {
-        this.setStatus('unavailable', 'Không tìm thấy camera — điều khiển bằng chuột/phím.');
+        this.setStatus('unavailable', `Không mở được camera (${name || 'lỗi thiết bị'}) — dùng chuột/phím.`);
       }
       return false;
     }
 
     this.setStatus('loading', 'Đang tải mô hình 21 khớp tay...');
-    const base = import.meta.env.BASE_URL || './';
-    const sources = [
-      { wasm: `${base}models/wasm`, model: `${base}models/hand_landmarker.task` },
-      { wasm: WASM_CDN, model: MODEL_CDN },
-    ];
+    // Always resolve to absolute URLs so MediaPipe Blob Workers work in Tauri (https://tauri.localhost/) AND Vite build!
+    const sources: Array<{ wasm: string; model: string }> = [];
+    if (window.location.protocol !== 'file:') {
+      try {
+        const localWasm = new URL('models/wasm', window.location.href).href.replace(/\/$/, '');
+        const localModel = new URL('models/hand_landmarker.task', window.location.href).href;
+        sources.push({ wasm: localWasm, model: localModel });
+      } catch {
+        // Ignore URL construction fallback
+      }
+    }
+    sources.push({ wasm: WASM_CDN, model: MODEL_CDN });
 
+    let lastErr = '';
     for (const src of sources) {
       try {
         const vision = await FilesetResolver.forVisionTasks(src.wasm);
@@ -165,13 +180,13 @@ export class HandTracker {
         this.lastVideoTs = 0;
         this.setStatus('active', 'Camera sẵn sàng · Giơ 1–5 ngón tay để điều khiển');
         return true;
-      } catch {
-        // Try next source (CDN fallback when single-file HTML is opened via file://)
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : String(err);
       }
     }
 
     this.stop();
-    this.setStatus('error', 'Không tải được mô hình tay (cần mạng cho bản 1-file) — dùng chuột/phím.');
+    this.setStatus('error', `Không tải được mô hình tay (${lastErr.slice(0, 60)}) — dùng chuột/phím.`);
     return false;
   }
 

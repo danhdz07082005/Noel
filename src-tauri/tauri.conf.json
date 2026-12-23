@@ -15,11 +15,12 @@
         "height": 760,
         "resizable": true,
         "fullscreen": false,
-        "center": true
+        "center": true,
+        "useHttpsScheme": true
       }
     ],
     "security": {
-      "csp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' data: blob: asset: http://tauri.localhost https://tauri.localhost https://cdn.jsdelivr.net https://storage.googleapis.com; media-src 'self' blob: mediastream: asset: http://tauri.localhost https://tauri.localhost; img-src 'self' data: blob: asset:; connect-src 'self' asset: http://tauri.localhost https://tauri.localhost https://cdn.jsdelivr.net https://storage.googleapis.com data: blob:;",
+      "csp": null,
       "capabilities": ["default"]
     }
   },
