@@ -41,7 +41,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Noel Orb ${{ github.ref_name }}'
-          releaseBody: 'Hộp quà Giáng sinh 3D Noel Orb cho Windows (đã kèm sẵn nhạc Last Christmas & nhận diện cử chỉ tay offline). Tải file .exe bên dưới và mở trực tiếp (nếu Windows hiện cảnh báo SmartScreen, bấm More info → Run anyway).'
+          releaseBody: 'Hộp quà Giáng sinh 3D Noel Orb cho Windows (100% offline: hộp nhạc Giáng sinh tích hợp & nhận diện cử chỉ tay 1–5 ngón). Tải noel-orb_windows_x64.exe và double-click để chạy ngay (nếu Windows hiện SmartScreen, bấm More info → Run anyway).'
           releaseDraft: false
           prerelease: false
           args: --bundles nsis
