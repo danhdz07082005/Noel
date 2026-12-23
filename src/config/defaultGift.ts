@@ -238,7 +238,7 @@ export function getDefaultDemoImages(): string[] {
 export function createDefaultGiftConfig(): GiftConfig {
   return {
     images: [...getDefaultDemoImages()],
-    style: 'sketch',
+    style: 'original',
     cropMode: 'fill',
     palette: 'champagne',
     message: '',

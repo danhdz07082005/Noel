@@ -206,6 +206,61 @@ const SMOKE_FRAGMENT = /* glsl */ `
   }
 `;
 
+const PHOTO_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+// Real-time GPU Catmull-Rom Bicubic + Contrast-Adaptive Sharpening (CAS)
+// Prevents pixelation & blur when scaling/zooming personal photos to any size!
+const PHOTO_FRAGMENT = /* glsl */ `
+  uniform sampler2D uTex;
+  uniform vec2 uTexel;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 texSize = 1.0 / max(uTexel, vec2(0.0001));
+    vec2 pos = vUv * texSize - 0.5;
+    vec2 f = fract(pos);
+    vec2 i = floor(pos);
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+
+    vec2 w0 = f2 - 0.5 * (f3 + f);
+    vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+    vec2 w3 = 0.5 * (f3 - f2);
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+
+    vec2 s0 = w0 + w1;
+    vec2 s1 = w2 + w3;
+    vec2 f0 = w1 / max(s0, vec2(0.0001));
+    vec2 f1 = w3 / max(s1, vec2(0.0001));
+
+    vec2 t0 = (i - 0.5 + f0) * uTexel;
+    vec2 t1 = (i + 1.5 + f1) * uTexel;
+
+    vec3 bicubic =
+      (texture2D(uTex, vec2(t0.x, t0.y)).rgb * s0.x + texture2D(uTex, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y +
+      (texture2D(uTex, vec2(t0.x, t1.y)).rgb * s0.x + texture2D(uTex, vec2(t1.x, t1.y)).rgb * s1.x) * s1.y;
+
+    vec3 n = texture2D(uTex, vUv + vec2(0.0, -uTexel.y)).rgb;
+    vec3 s = texture2D(uTex, vUv + vec2(0.0,  uTexel.y)).rgb;
+    vec3 e = texture2D(uTex, vUv + vec2( uTexel.x, 0.0)).rgb;
+    vec3 w = texture2D(uTex, vUv + vec2(-uTexel.x, 0.0)).rgb;
+    vec3 mn = min(bicubic, min(min(n, s), min(e, w)));
+    vec3 mx = max(bicubic, max(max(n, s), max(e, w)));
+    vec3 contrast = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+    vec3 weight = -0.15 * sqrt(contrast);
+    vec3 sharp = clamp((bicubic + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+
+    // Subtle cap <= 0.90 so faces never trigger HDR bloom blowout!
+    gl_FragColor = vec4(sharp * 0.90, 1.0);
+  }
+`;
+
 export type ShowStage = 'tree' | 'explode' | 'photo' | 'heart' | 'book';
 
 const BASE_Y = -1.64;
@@ -392,9 +447,17 @@ export class MagicShow {
       backMesh.position.z = -0.012;
       holder.add(backMesh);
 
-      // Crisp photo face
-      const photoMat = new THREE.MeshBasicMaterial({
-        map: tex,
+      // Crisp photo face with GPU Catmull-Rom Bicubic + CAS sharpening (zero blur/pixelation on zoom!)
+      const imgObj = tex.image as { width?: number; height?: number } | undefined;
+      const tw = imgObj?.width || 1024;
+      const th = imgObj?.height || 1280;
+      const photoMat = new THREE.ShaderMaterial({
+        vertexShader: PHOTO_VERTEX,
+        fragmentShader: PHOTO_FRAGMENT,
+        uniforms: {
+          uTex: { value: tex },
+          uTexel: { value: new THREE.Vector2(1 / tw, 1 / th) },
+        },
         side: THREE.FrontSide,
       });
       const photoMesh = new THREE.Mesh(photoGeo.clone(), photoMat);

@@ -1,6 +1,6 @@
 export type QualityTier = 'low' | 'medium' | 'high';
 export type PaletteId = 'champagne' | 'ice' | 'ruby' | 'nebula';
-export type ArtStyle = 'sketch' | 'pixel' | 'ascii';
+export type ArtStyle = 'original' | 'pixel' | 'ascii';
 export type CropMode = 'fill' | 'fit';
 export type AppMode = 'open' | 'create' | 'perform';
 
@@ -101,7 +101,7 @@ export interface BookHandControl {
 export const MAX_PHOTOS = 5;
 
 export const ART_STYLES: Record<ArtStyle, ArtStyleSpec> = {
-  sketch: { id: 'sketch', label: 'Tranh Vẽ', code: 0 },
+  original: { id: 'original', label: 'Ảnh Gốc HD', code: 0 },
   pixel: { id: 'pixel', label: 'Pixel Art', code: 1 },
   ascii: { id: 'ascii', label: 'ASCII Màu', code: 2 },
 };

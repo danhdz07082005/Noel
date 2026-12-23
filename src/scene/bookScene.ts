@@ -118,7 +118,7 @@ export class BookScene {
 
   private quality: QualityTier = 'medium';
   private paletteId: PaletteId = 'champagne';
-  private style: ArtStyle = 'sketch';
+  private style: ArtStyle = 'original';
   private strokeStrength = 1.0;
 
   /**
@@ -512,12 +512,15 @@ export class BookScene {
     this.lastImagesKey = imagesKey;
     this.clearPages();
 
+    const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), 16);
     imgs.forEach((img, idx) => {
       const tex = new THREE.Texture(img);
-      tex.needsUpdate = true;
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.minFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
 
       const asciiTex = new THREE.CanvasTexture(renderColorAsciiCanvas(img));
       asciiTex.colorSpace = THREE.SRGBColorSpace;

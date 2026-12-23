@@ -235,7 +235,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'f' || e.key === 'F') {
     scene.toggleHeartStage();
   } else if (e.key === '1') {
-    switchStyle('sketch');
+    switchStyle('original');
   } else if (e.key === '2') {
     switchStyle('pixel');
   } else if (e.key === '3') {

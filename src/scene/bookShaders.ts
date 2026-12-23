@@ -103,43 +103,52 @@ export const PAGE_FRAGMENT = /* glsl */ `
     return 5.0 / 16.0;
   }
 
-  vec3 renderXDoG(vec2 uv) {
-    vec3 orig = texture2D(uTex, uv).rgb;
-    float c0 = luma(orig);
-    vec2 t1 = uTexel * 1.1;
-    float g1 = c0 * 0.36
-      + (luma(texture2D(uTex, uv + vec2( t1.x, 0.0)).rgb)
-       + luma(texture2D(uTex, uv + vec2(-t1.x, 0.0)).rgb)
-       + luma(texture2D(uTex, uv + vec2(0.0,  t1.y)).rgb)
-       + luma(texture2D(uTex, uv + vec2(0.0, -t1.y)).rgb)) * 0.16;
+  // Fast 9-tap Catmull-Rom Bicubic + Contrast-Adaptive Sharpening (CAS)
+  // Keeps original photos razor-sharp & smooth like vector art at any zoom level!
+  vec3 sampleBicubicCAS(sampler2D tex, vec2 uv, vec2 texel) {
+    vec2 texSize = 1.0 / max(texel, vec2(0.0001));
+    vec2 pos = uv * texSize - 0.5;
+    vec2 f = fract(pos);
+    vec2 i = floor(pos);
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
 
-    vec2 t2 = uTexel * 2.5;
-    float g2 = c0 * 0.20
-      + (luma(texture2D(uTex, uv + vec2( t2.x,  t2.y)).rgb)
-       + luma(texture2D(uTex, uv + vec2(-t2.x,  t2.y)).rgb)
-       + luma(texture2D(uTex, uv + vec2( t2.x, -t2.y)).rgb)
-       + luma(texture2D(uTex, uv + vec2(-t2.x, -t2.y)).rgb)) * 0.12
-      + (luma(texture2D(uTex, uv + vec2( t2.x, 0.0)).rgb)
-       + luma(texture2D(uTex, uv + vec2(-t2.x, 0.0)).rgb)
-       + luma(texture2D(uTex, uv + vec2(0.0,  t2.y)).rgb)
-       + luma(texture2D(uTex, uv + vec2(0.0, -t2.y)).rgb)) * 0.08;
+    vec2 w0 = f2 - 0.5 * (f3 + f);
+    vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+    vec2 w3 = 0.5 * (f3 - f2);
+    vec2 w2 = 1.0 - w0 - w1 - w3;
 
-    float dog = (g1 - 0.98 * g2) * (10.0 * uStroke);
-    float contour = smoothstep(0.28, 0.84, clamp(1.0 - (0.5 + 0.5 * tanh(dog + 0.14)), 0.0, 1.0));
+    vec2 s0 = w0 + w1;
+    vec2 s1 = w2 + w3;
+    vec2 f0 = w1 / max(s0, vec2(0.0001));
+    vec2 f1 = w3 / max(s1, vec2(0.0001));
 
-    float organic = fbm(uv * 5.0 + vec2(1.4, 2.1));
-    float p1 = clamp(uDrawProgress / 0.55, 0.0, 1.0);
-    float prio = clamp(contour * 0.72 + (1.0 - organic) * 0.28, 0.0, 1.0);
-    float drawn = smoothstep(1.04 - p1 * 1.18, 0.88 - p1 * 1.18, 1.0 - prio);
+    vec2 t0 = (i - 0.5 + f0) * texel;
+    vec2 t1 = (i + 1.5 + f1) * texel;
 
-    float p2 = clamp((uDrawProgress - 0.45) / 0.55, 0.0, 1.0);
-    float distC = length((uv - vec2(0.5, 0.46)) * vec2(1.0, 1.15));
-    float wash = smoothstep(p2 * 1.12 + 0.08, p2 * 1.12 - 0.14, distC + (organic - 0.5) * 0.32);
+    vec3 bicubic =
+      (texture2D(tex, vec2(t0.x, t0.y)).rgb * s0.x + texture2D(tex, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y +
+      (texture2D(tex, vec2(t0.x, t1.y)).rgb * s0.x + texture2D(tex, vec2(t1.x, t1.y)).rgb * s1.x) * s1.y;
 
-    vec3 inkCol = mix(vec3(0.18, 0.13, 0.12), uSecondary * 0.45, 0.35);
-    vec3 sketched = mix(uParchment * 0.94, inkCol, contour * drawn * 0.85);
-    vec3 painted = mix(mix(vec3(c0), orig, 0.9), inkCol, contour * 0.38);
-    return mix(sketched, painted, wash * 0.94);
+    // Contrast-Adaptive Micro-Sharpening (CAS) — crisp edges without ringing halos!
+    vec3 n = texture2D(tex, uv + vec2(0.0, -texel.y)).rgb;
+    vec3 s = texture2D(tex, uv + vec2(0.0,  texel.y)).rgb;
+    vec3 e = texture2D(tex, uv + vec2( texel.x, 0.0)).rgb;
+    vec3 w = texture2D(tex, uv + vec2(-texel.x, 0.0)).rgb;
+    vec3 mn = min(bicubic, min(min(n, s), min(e, w)));
+    vec3 mx = max(bicubic, max(max(n, s), max(e, w)));
+    vec3 contrast = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+    vec3 weight = -0.14 * sqrt(contrast);
+    vec3 cas = (bicubic + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+    return clamp(cas, 0.0, 1.0);
+  }
+
+  vec3 renderSharpOriginal(vec2 uv) {
+    vec3 sharp = sampleBicubicCAS(uTex, uv, uTexel);
+    float organic = fbm(uv * 4.5 + vec2(1.4, 2.1));
+    float distC = length((uv - vec2(0.5, 0.48)) * vec2(1.0, 1.1));
+    float reveal = smoothstep(uDrawProgress * 1.18 + 0.08, uDrawProgress * 1.18 - 0.14, distC + (organic - 0.5) * 0.24);
+    return mix(uParchment * 0.94, sharp, reveal);
   }
 
   vec3 renderPixel(vec2 uv) {
@@ -187,7 +196,7 @@ export const PAGE_FRAGMENT = /* glsl */ `
         vec2 pUv = (vUv - padMin) / (padMax - padMin);
         if (uStyle == 1) baseColor = renderPixel(pUv);
         else if (uStyle == 2) baseColor = renderAscii(pUv);
-        else baseColor = renderXDoG(pUv);
+        else baseColor = renderSharpOriginal(pUv);
 
         vec2 ie = min(pUv, 1.0 - pUv);
         baseColor *= mix(0.76, 1.0, smoothstep(0.0, 0.025, min(ie.x, ie.y)));

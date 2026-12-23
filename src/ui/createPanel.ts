@@ -70,9 +70,9 @@ export function mountCreatePanel(
 
       <div class="section">
         <div class="section-label">
-          <span>Bộ ảnh (tối đa ${MAX_PHOTOS} tấm)</span>
+          <span>Bộ ảnh PNG/JPG/WebP (tối đa ${MAX_PHOTOS} tấm)</span>
           <label class="mini-add-btn" for="input-add-photos">+ Thêm ảnh</label>
-          <input id="input-add-photos" type="file" accept="image/*" multiple hidden />
+          <input id="input-add-photos" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,.svg" multiple hidden />
         </div>
         <div class="chip-row">
           <button type="button" class="chip ${config.cropMode === 'fill' ? 'active' : ''}" data-crop="fill">Đầy khung (Fill)</button>
