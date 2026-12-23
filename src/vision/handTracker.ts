@@ -30,6 +30,7 @@ function isFingerExtended(lm: Landmark[], tip: number, pip: number): boolean {
  */
 function analyzeHand(lm: Landmark[]): {
   pose: BookPose;
+  fingerCount: number;
   fingertips: FingertipState[];
   snapDist: number;
   openness: number;
@@ -44,7 +45,10 @@ function analyzeHand(lm: Landmark[]): {
     (4 * palmScale);
   const openness = Math.max(0, Math.min(1, (avgTipDist - 0.92) / 0.98));
 
-  const thumbLit = dist2d(lm[4], lm[17]) > palmScale * 0.72;
+  // Reliable thumb extension check (distinguishes 4 fingers vs 5 fingers cleanly!)
+  const thumbLit =
+    dist2d(lm[4], lm[17]) > dist2d(lm[3], lm[17]) * 1.1 &&
+    dist2d(lm[4], lm[5]) > palmScale * 0.42;
   const indexLit = isFingerExtended(lm, 8, 6);
   const middleLit = isFingerExtended(lm, 12, 10);
   const ringLit = isFingerExtended(lm, 16, 14);
@@ -59,20 +63,21 @@ function analyzeHand(lm: Landmark[]): {
   ];
 
   const mainOpen = Number(indexLit) + Number(middleLit) + Number(ringLit) + Number(pinkyLit);
+  const fingerCount = mainOpen + Number(thumbLit);
 
-  if (mainOpen === 0) {
+  if (mainOpen === 0 && !thumbLit) {
     return {
       pose: 'fist',
+      fingerCount: 0,
       snapDist,
       openness,
       fingertips: fingertips.map((f) => ({ ...f, lit: false })),
     };
   }
-  // Natural OK / Pinch gesture: thumb & index tips touch (works whether other 3 fingers are up or relaxed!)
-  if (pinchRatio < 0.42) {
-    return { pose: 'pinch', snapDist, openness, fingertips };
+  if (pinchRatio < 0.42 && mainOpen <= 1) {
+    return { pose: 'pinch', fingerCount, snapDist, openness, fingertips };
   }
-  return { pose: 'open', snapDist, openness, fingertips };
+  return { pose: 'open', fingerCount, snapDist, openness, fingertips };
 }
 
 export class HandTracker {
@@ -177,7 +182,7 @@ export class HandTracker {
       const result = this.landmarker.detectForVideo(this.videoEl, ts);
       if (!result.landmarks || result.landmarks.length === 0) return null;
       const lm = result.landmarks[0];
-      let { pose, fingertips, snapDist, openness } = analyzeHand(lm);
+      let { pose, fingerCount, fingertips, snapDist, openness } = analyzeHand(lm);
 
       // Detect 2-hand Heart gesture (index tips close & thumb tips close!)
       if (result.landmarks.length >= 2) {
@@ -186,11 +191,13 @@ export class HandTracker {
         const dThumb = dist2d(lm[4], lm2[4]);
         if (dIndex < 0.16 && dThumb < 0.16) {
           pose = 'heart';
+          fingerCount = 3;
         }
       }
 
       return {
         pose,
+        fingerCount,
         palmX: lm[9].x,
         palmY: lm[9].y,
         openness,

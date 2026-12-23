@@ -43,8 +43,8 @@ export function mountPerformHud(
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
-      ? '✊ Cây Thông · 🖐️ Bung Ảnh (nghiêng tay đổi ảnh) · 🤏 Phóng to · ❤️ 2 tay Trái Tim · B Sách · C Ô cam · Esc'
-      : 'Space: Cây Thông ↔ Biển Sao ↔ Ảnh ↔ Trái Tim · ← → đổi ảnh · P: Phóng ảnh · F: Trái Tim · B: Sách · C: Ô cam · Esc';
+      ? '☝️ 1 ngón: Biển Sao & Ảnh · ✌️ 2 ngón: Phóng ảnh · 3 ngón: Trái Tim · 4 ngón: Sách · ✋ 5 ngón: Cây Thông · H Hướng dẫn'
+      : 'Space: Đổi cảnh · ← → đổi ảnh · P: Phóng ảnh · F: Trái Tim · B: Sách · C: Ô cam · H: Hướng dẫn · Esc';
   };
 
   const scheduleHideHint = (ms: number) => {

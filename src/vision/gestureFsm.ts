@@ -1,16 +1,20 @@
 import type { BookHandControl, BookPose, HandFrame } from '../types';
 import { OneEuroFilter } from '../utils/math';
 
-const SWIPE_THRESHOLD = 0.16;
+const SWIPE_THRESHOLD = 0.15;
 const SWIPE_COOLDOWN_MS = 850;
 const TILT_THRESHOLD = 0.36;
-const POSE_HOLD_MS = 180;
+const POSE_HOLD_MS = 220;
 const FIST_GATHER_MS = 380;
 
 export class GestureFsm {
   private candidatePose: BookPose = 'none';
   private candidateSince = 0;
   private stablePose: BookPose = 'none';
+
+  private candidateFingers = -1;
+  private candidateFingersSince = 0;
+  private stableFingers = -1;
 
   private fistStartedMs = 0;
   private fistArmedExplode = false;
@@ -32,6 +36,8 @@ export class GestureFsm {
   reset(): void {
     this.candidatePose = 'none';
     this.stablePose = 'none';
+    this.candidateFingers = -1;
+    this.stableFingers = -1;
     this.fistStartedMs = 0;
     this.fistArmedExplode = false;
     this.fistGatheredSent = false;
@@ -53,11 +59,13 @@ export class GestureFsm {
       this.prevNdcX = null;
       this.prevNdcY = null;
       this.stablePose = 'none';
+      this.stableFingers = -1;
       this.fistArmedExplode = false;
       this.fistGatheredSent = false;
       return {
         active: false,
         pose: 'none',
+        fingerCount: -1,
         palmNdcX: 0,
         palmNdcY: 0,
         openness: 1,
@@ -83,6 +91,14 @@ export class GestureFsm {
     const prevStable = this.stablePose;
     if (nowMs - this.candidateSince >= POSE_HOLD_MS) {
       this.stablePose = frame.pose;
+    }
+
+    if (frame.fingerCount !== this.candidateFingers) {
+      this.candidateFingers = frame.fingerCount;
+      this.candidateFingersSince = nowMs;
+    }
+    if (nowMs - this.candidateFingersSince >= POSE_HOLD_MS) {
+      this.stableFingers = frame.fingerCount;
     }
 
     const px = this.palmFilterX.filter(frame.palmX, nowMs);
@@ -135,16 +151,15 @@ export class GestureFsm {
       this.fistGatheredSent = false;
     }
 
-    // 2. Photo switching ONLY while palm is OPEN (so pinching to hold/zoom a photo stays 100% locked & steady!)
+    // 2. Photo switching on 1 finger (EXPLODE) or page flipping on 4 fingers (BOOK) via gentle wave/tilt!
     const triggerSnapHearts = false;
     let flipDir: -1 | 0 | 1 = 0;
     const wrist = frame.landmarks[0];
     const midMcp = frame.landmarks[9];
     const palmScale = wrist && midMcp ? Math.max(Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y), 0.001) : 1;
-    // Mirrored X: tilting hand to user's right gives positive tilt, left gives negative tilt
     const handTilt = wrist && midMcp ? (wrist.x - midMcp.x) / palmScale : 0;
 
-    if (this.stablePose === 'open' && !triggerExplode) {
+    if (this.stableFingers === 1 || this.stableFingers === 4) {
       if (nowMs - this.lastSwipeMs >= SWIPE_COOLDOWN_MS) {
         if (Math.abs(handTilt) >= TILT_THRESHOLD) {
           flipDir = handTilt > 0 ? 1 : -1;
@@ -167,16 +182,17 @@ export class GestureFsm {
       this.anchorX = null;
     }
 
-    const litCount = candles.filter((c) => c.lit).length;
     let label = '';
-    if (this.stablePose === 'heart') label = '❤️ Trái Tim Pha Lê 3D';
-    else if (this.stablePose === 'fist') label = '✊ Cây Thông Noel 3D';
-    else if (this.stablePose === 'pinch') label = '🤏 Đang ghim & phóng to ảnh';
-    else if (litCount > 0) label = '🖐️ Bung Biển Sao · Vẫy/nghiêng tay đổi ảnh';
+    if (this.stableFingers === 1) label = '☝️ 1 ngón · Biển Sao (vẫy/nghiêng đổi ảnh)';
+    else if (this.stableFingers === 2) label = '✌️ 2 ngón · Ghim & phóng to ảnh';
+    else if (this.stableFingers === 3) label = '3 ngón · Trái Tim Pha Lê 3D';
+    else if (this.stableFingers === 4) label = '4 ngón · Sách Ký Ức 3D';
+    else if (this.stableFingers === 5 || this.stableFingers === 0) label = '✋ 5 ngón · Cây Thông Noel 3D';
 
     return {
       active: true,
       pose: this.stablePose,
+      fingerCount: this.stableFingers,
       palmNdcX,
       palmNdcY,
       openness,

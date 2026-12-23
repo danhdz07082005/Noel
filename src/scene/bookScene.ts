@@ -598,13 +598,13 @@ export class BookScene {
   private getStageLabel(stage: ShowStage): string {
     const idx = this.magic.getSelectedPhotoIndex() + 1;
     const total = Math.max(1, this.magic.getPhotoCount());
-    if (stage === 'tree') return '🎄 Cây Thông Giáng Sinh · 🖐️ Xòe tay bung biển sao & ảnh';
-    if (stage === 'explode') return `✨ Biển Sao · Ảnh ${idx}/${total} · Nghiêng tay đổi ảnh · 🤏 Phóng to`;
-    if (stage === 'photo') return `🖼️ Ảnh ${idx}/${total} Cận Cảnh · Nghiêng tay đổi ảnh · ✊ Về Cây Thông`;
-    if (stage === 'heart') return '❤️ Trái Tim Giáng Sinh 3D · ✊ Nắm tay về Cây Thông';
+    if (stage === 'tree') return '🎄 Cây Thông Noel · Giơ 1 ngón bung ảnh · 3 ngón Trái Tim · 4 ngón Sách';
+    if (stage === 'explode') return `✨ Biển Sao · Ảnh ${idx}/${total} · Vẫy/nghiêng đổi ảnh · 2 ngón phóng to`;
+    if (stage === 'photo') return `🖼️ Ảnh ${idx}/${total} Cận Cảnh · 1 ngón về vòng ảnh · 5 ngón về Cây Thông`;
+    if (stage === 'heart') return '❤️ Trái Tim Pha Lê 3D · Giơ 5 ngón về Cây Thông';
     return this.spreadIndex === 0
-      ? '📖 Bìa sách · Chạm hoặc vuốt tay để mở'
-      : `📖 Trang ${this.spreadIndex} / ${this.pageSheets.length}`;
+      ? '📖 Sách Ký Ức · Vẫy trái/phải lật trang · 5 ngón về Cây Thông'
+      : `📖 Trang ${this.spreadIndex} / ${this.pageSheets.length} · 5 ngón về Cây Thông`;
   }
 
   setShowStage(next: ShowStage, silent = false): ShowStage {
@@ -679,45 +679,35 @@ export class BookScene {
       this.candlePowers[i] = lerp(this.candlePowers[i], c.lit ? 1.0 : 0.0, 0.25);
     }
 
-    const stage = this.magic.getStage();
+    // Direct 1 / 2 / 3 / 4 / 5 Finger-Count Mode Switching (100% predictable, zero confusion!)
+    // 1 finger -> EXPLODE (Biển Sao & Vòng Ảnh, wave/tilt to switch photos)
+    // 2 fingers -> PHOTO (Ghim & Phóng to ảnh đang chọn)
+    // 3 fingers -> HEART (Trái Tim Pha Lê 3D)
+    // 4 fingers -> BOOK (Sách Ký Ức 3D, wave/tilt to flip pages)
+    // 5 fingers (or 0 fist) -> TREE (Cây Thông Noel 3D & 7 Hộp Quà)
+    const fc = ctrl.fingerCount;
+    const targetByFingers: Record<number, ShowStage> = {
+      0: 'tree',
+      1: 'explode',
+      2: 'photo',
+      3: 'heart',
+      4: 'book',
+      5: 'tree',
+    };
+    const nextStage = targetByFingers[fc];
+    if (nextStage && nextStage !== this.magic.getStage()) {
+      this.setShowStage(nextStage);
+    }
 
-    // Direct 4-state hand magic (Tree / Explode + Photos / Photo Zoom / Giant 3D Heart)
-    // Strictly separated: ONLY 2-hand Heart triggers HEART; Pinch cleanly holds/zooms 1 photo; Open + Tilt switches photos!
-    if (stage !== 'book') {
-      if (ctrl.flipDir !== 0 && stage === 'explode') {
+    const stage = this.magic.getStage();
+    if (ctrl.flipDir !== 0) {
+      if (stage === 'explode') {
         this.magic.stepPhoto(ctrl.flipDir);
         this.callbacks.onFlipSound?.();
         this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), this.getStageLabel(stage));
+      } else if (stage === 'book') {
+        this.stepSpread(ctrl.flipDir);
       }
-
-      if (ctrl.pose === 'heart') {
-        if (stage !== 'heart') this.setShowStage('heart');
-      } else if (ctrl.pose === 'fist') {
-        if (stage !== 'tree') this.setShowStage('tree');
-      } else if (ctrl.pose === 'pinch') {
-        if (stage === 'explode' || stage === 'photo') {
-          if (stage !== 'photo') this.setShowStage('photo');
-        }
-      } else if (ctrl.pose === 'open') {
-        if (stage !== 'explode') this.setShowStage('explode');
-      }
-      return;
-    }
-
-    // Book mode interactions
-    if (ctrl.triggerExplode || ctrl.pose === 'heart') {
-      this.setShowStage(ctrl.pose === 'heart' ? 'heart' : 'explode');
-      return;
-    }
-
-    if (ctrl.flipDir !== 0) {
-      this.stepSpread(ctrl.flipDir);
-    } else if (this.spreadIndex === 0 && ctrl.pose === 'open' && ctrl.candles.some((c) => c.lit)) {
-      this.frontCoverSheet.mat.uniforms.uAwake.value = lerp(
-        this.frontCoverSheet.mat.uniforms.uAwake.value as number,
-        1.0,
-        0.1,
-      );
     }
   }
 

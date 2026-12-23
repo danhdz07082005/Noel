@@ -15,41 +15,41 @@ export function mountGuideModal(root: HTMLElement): GuideModalHandle {
         <button type="button" class="guide-close" id="guide-close" aria-label="Đóng">×</button>
       </div>
 
-      <div class="guide-section-title">Điều khiển bằng bàn tay (Webcam)</div>
+      <div class="guide-section-title">Điều khiển bằng số ngón tay (Webcam)</div>
       <div class="guide-grid">
         <div class="guide-item">
-          <span class="guide-icon">✊</span>
+          <span class="guide-icon">☝️</span>
           <div>
-            <strong>Nắm chặt bàn tay</strong>
-            <p>Thu về <b>Cây Thông Noel 3D</b> &amp; 7 hộp quà.</p>
+            <strong>Giơ 1 ngón tay</strong>
+            <p>Bung <b>Biển Sao &amp; Vòng Ảnh</b>. Vẫy/nghiêng nhẹ trái–phải để đổi sang ảnh khác.</p>
           </div>
         </div>
         <div class="guide-item">
-          <span class="guide-icon">🖐️</span>
+          <span class="guide-icon">✌️</span>
           <div>
-            <strong>Xòe bàn tay</strong>
-            <p>Bung <b>Biển Sao Vàng</b> &amp; vòng ảnh kỷ niệm.</p>
+            <strong>Giơ 2 ngón tay</strong>
+            <p><b>Ghim &amp; Phóng to</b> bức ảnh đang chọn sắc nét cận cảnh.</p>
           </div>
         </div>
         <div class="guide-item">
-          <span class="guide-icon">👋</span>
+          <span class="guide-icon">❤️</span>
           <div>
-            <strong>Đang xòe tay → Nghiêng cổ tay / vẫy trái–phải</strong>
-            <p>Chuyển mượt sang <b>ảnh tiếp theo / ảnh trước</b> (1 lần vẫy = 1 ảnh).</p>
+            <strong>Giơ 3 ngón tay</strong>
+            <p>Biến hình thành <b>Trái Tim Pha Lê 3D</b> phát sáng kèm hộp nhạc.</p>
           </div>
         </div>
         <div class="guide-item">
-          <span class="guide-icon">🤏</span>
+          <span class="guide-icon">📖</span>
           <div>
-            <strong>Chụm ngón cái &amp; ngón trỏ (OK)</strong>
-            <p><b>Ghim &amp; Phóng to</b> bức ảnh đang ở chính giữa. Xòe tay ra để thả về vòng ảnh.</p>
+            <strong>Giơ 4 ngón tay</strong>
+            <p>Mở <b>Sách Ký Ức 3D</b>. Vẫy nhẹ trái–phải để lật trang sách.</p>
           </div>
         </div>
         <div class="guide-item full">
-          <span class="guide-icon">❤️</span>
+          <span class="guide-icon">✋</span>
           <div>
-            <strong>Ghép 2 bàn tay hình trái tim</strong>
-            <p>Biến toàn bộ hạt &amp; quả châu thành <b>Trái Tim Pha Lê 3D</b> phát sáng kèm hộp nhạc.</p>
+            <strong>Giơ 5 ngón tay (xòe cả bàn tay) hoặc nắm tay ✊</strong>
+            <p>Thu gọn về lại <b>Cây Thông Noel 3D &amp; 7 Hộp Quà</b> ban đầu.</p>
           </div>
         </div>
       </div>

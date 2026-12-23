@@ -61,6 +61,8 @@ export interface QualitySpec {
 
 export interface HandFrame {
   pose: BookPose;
+  /** Number of extended fingers [0..5] for direct 1/2/3/4/5 mode switching */
+  fingerCount: number;
   palmX: number;
   palmY: number;
   /** Continuous hand openness in [0 = tight fist .. 1 = wide open palm] */
@@ -74,6 +76,8 @@ export interface HandFrame {
 export interface BookHandControl {
   active: boolean;
   pose: BookPose;
+  /** Debounced extended finger count [0..5] */
+  fingerCount: number;
   /** Mirrored NDC [-1..1] for palm */
   palmNdcX: number;
   palmNdcY: number;
