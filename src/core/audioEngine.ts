@@ -36,15 +36,55 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private delayNode: DelayNode | null = null;
+  private bgm: HTMLAudioElement | null = null;
+  private bgmFadeTimer: number | null = null;
+  private readonly bgmTargetVol = 0.26;
   private enabled = true;
   private noteIndex = 0;
   private loopTimer: number | null = null;
   private currentMelody: MelodyId | null = null;
   private lastVelocitySoundMs = 0;
 
+  private ensureBgm(): HTMLAudioElement {
+    if (!this.bgm) {
+      const base = import.meta.env.BASE_URL || './';
+      const el = new Audio(`${base}music/bgm.mp3`);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0;
+      this.bgm = el;
+    }
+    return this.bgm;
+  }
+
+  private fadeBgmTo(target: number, durationMs = 1400, pauseAtZero = false): void {
+    const el = this.bgm;
+    if (!el) return;
+    if (this.bgmFadeTimer !== null) window.clearInterval(this.bgmFadeTimer);
+    const startVol = el.volume;
+    const steps = Math.max(1, Math.round(durationMs / 40));
+    let step = 0;
+    this.bgmFadeTimer = window.setInterval(() => {
+      step++;
+      const t = Math.min(1, step / steps);
+      el.volume = Math.max(0, Math.min(1, startVol + (target - startVol) * t));
+      if (t >= 1) {
+        if (this.bgmFadeTimer !== null) {
+          window.clearInterval(this.bgmFadeTimer);
+          this.bgmFadeTimer = null;
+        }
+        if (pauseAtZero && target <= 0.001) el.pause();
+      }
+    }, 40);
+  }
+
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (!enabled) this.stopRevealLoop();
+    if (!enabled) {
+      this.stopRevealLoop();
+    } else if (this.bgm && this.bgm.paused && this.currentMelody !== null) {
+      this.startRevealLoop(this.currentMelody);
+    }
   }
 
   isEnabled(): boolean {
@@ -188,10 +228,30 @@ export class AudioEngine {
 
   startRevealLoop(melody: MelodyId = 'silent'): void {
     if (!this.enabled) return;
-    if (this.currentMelody === melody && this.loopTimer !== null) return;
-    this.stopRevealLoop();
     this.currentMelody = melody;
 
+    // Play the gentle embedded Christmas MP3 (volume 0.26 with smooth 1.6s fade-in)
+    const bgm = this.ensureBgm();
+    if (!bgm.paused && bgm.volume > 0.01) return;
+    bgm.volume = 0;
+    void bgm
+      .play()
+      .then(() => {
+        if (this.enabled) {
+          this.stopSynthLoop();
+          this.fadeBgmTo(this.bgmTargetVol, 1600, false);
+        } else {
+          bgm.pause();
+        }
+      })
+      .catch(() => {
+        // Fallback to built-in 0 KB Web Audio music box if standalone HTML cannot reach music/bgm.mp3
+        this.startSynthLoop(melody);
+      });
+  }
+
+  private startSynthLoop(melody: MelodyId): void {
+    if (!this.enabled || this.loopTimer !== null) return;
     const seq = melody === 'silent' ? SILENT_NIGHT : WE_WISH_YOU;
     const beatMs = melody === 'silent' ? 430 : 370;
     let step = 0;
@@ -210,11 +270,17 @@ export class AudioEngine {
     playNext();
   }
 
-  stopRevealLoop(): void {
+  private stopSynthLoop(): void {
     if (this.loopTimer !== null) {
       window.clearTimeout(this.loopTimer);
       this.loopTimer = null;
     }
-    this.currentMelody = null;
+  }
+
+  stopRevealLoop(): void {
+    this.stopSynthLoop();
+    if (this.bgm && !this.bgm.paused) {
+      this.fadeBgmTo(0, 500, true);
+    }
   }
 }
