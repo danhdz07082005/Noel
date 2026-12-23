@@ -5,6 +5,7 @@ import { BookScene } from './scene/bookScene';
 import './style.css';
 import { QUALITY_PRESETS, type AppMode, type ArtStyle, type GiftConfig, type HandFrame } from './types';
 import { mountCreatePanel } from './ui/createPanel';
+import { mountGuideModal } from './ui/guideModal';
 import { mountOpenOverlay } from './ui/openOverlay';
 import { mountPerformHud } from './ui/performHud';
 import { GestureFsm } from './vision/gestureFsm';
@@ -89,10 +90,16 @@ const scene = new BookScene(canvas, {
   },
 });
 
-const hud = mountPerformHud(performEl, () => {
-  config.mirrorEnabled = !config.mirrorEnabled;
-  hud.setPipVisible(config.mirrorEnabled && tracker.getStatus() === 'active');
-});
+const guide = mountGuideModal(document.getElementById('app') as HTMLElement);
+
+const hud = mountPerformHud(
+  performEl,
+  () => {
+    config.mirrorEnabled = !config.mirrorEnabled;
+    hud.setPipVisible(config.mirrorEnabled && tracker.getStatus() === 'active');
+  },
+  () => guide.open(),
+);
 
 const createPanel = mountCreatePanel(createEl, config, {
   onConfigChange: (next, focusIndex) => {
@@ -131,6 +138,7 @@ const createPanel = mountCreatePanel(createEl, config, {
     void scene.applyConfig(config, 0);
     showToast('Đã nạp lại bộ ảnh mẫu.');
   },
+  onOpenGuide: () => guide.open(),
   onError: (msg) => showToast(msg, 3200),
 });
 
@@ -145,6 +153,7 @@ const openOverlay = mountOpenOverlay(openLayer, isGiftOnly, {
     scene.setShowStage('book', true);
     scene.goToSpread(1, false);
   },
+  onOpenGuide: () => guide.open(),
 });
 
 function setMode(next: AppMode): void {
@@ -213,9 +222,13 @@ function switchStyle(style: ArtStyle): void {
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (e.key === 'Escape') {
+    if (guide.isOpen()) {
+      guide.close();
+      return;
+    }
     setMode(isGiftOnly ? 'open' : 'create');
   } else if (e.key === 'h' || e.key === 'H') {
-    if (mode === 'perform') hud.toggleHint();
+    guide.toggle();
   } else if (e.key === 'ArrowLeft') {
     if (scene.getShowStage() === 'book') scene.stepSpread(-1);
     else scene.nudgeOrbit(-0.55);

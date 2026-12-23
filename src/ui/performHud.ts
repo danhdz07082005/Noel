@@ -12,6 +12,7 @@ export interface PerformHudHandle {
 export function mountPerformHud(
   container: HTMLElement,
   onTogglePip: () => void,
+  onOpenGuide: () => void,
 ): PerformHudHandle {
   container.innerHTML = `
     <div class="gesture-pill" id="gesture-pill"></div>
@@ -21,6 +22,7 @@ export function mountPerformHud(
       <canvas id="pip-canvas" width="184" height="116"></canvas>
       <button type="button" class="pip-close" id="pip-close" title="Ẩn camera (phím C)">×</button>
     </div>
+    <button type="button" class="hud-help-btn hidden" id="hud-help-btn" title="Hướng dẫn sử dụng (phím H)">?</button>
     <div class="perform-hint" id="perform-hint"></div>
   `;
 
@@ -29,6 +31,7 @@ export function mountPerformHud(
   const hintEl = container.querySelector('#perform-hint') as HTMLElement;
   const pipBox = container.querySelector('#pip-box') as HTMLElement;
   const pipReopen = container.querySelector('#pip-reopen') as HTMLElement;
+  const helpBtn = container.querySelector('#hud-help-btn') as HTMLElement;
   const pipCanvas = container.querySelector('#pip-canvas') as HTMLCanvasElement;
   let hintTimer: number | null = null;
   let hintShown = false;
@@ -36,6 +39,7 @@ export function mountPerformHud(
 
   container.querySelector('#pip-close')?.addEventListener('click', onTogglePip);
   pipReopen.addEventListener('click', onTogglePip);
+  helpBtn.addEventListener('click', onOpenGuide);
 
   const setHintText = (hasCamera: boolean) => {
     hintEl.textContent = hasCamera
@@ -61,6 +65,7 @@ export function mountPerformHud(
       hintShown = true;
       pipBox.classList.toggle('hidden', !hasCamera || !showPip);
       pipReopen.classList.toggle('hidden', !hasCamera || showPip);
+      helpBtn.classList.remove('hidden');
       scheduleHideHint(16000);
     },
     updateCameraHint: (hasCamera) => {
@@ -86,6 +91,7 @@ export function mountPerformHud(
       hintEl.classList.remove('visible');
       pipBox.classList.add('hidden');
       pipReopen.classList.add('hidden');
+      helpBtn.classList.add('hidden');
       if (hintTimer !== null) window.clearTimeout(hintTimer);
     },
     setGesture: (label) => {

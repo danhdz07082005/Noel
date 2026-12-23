@@ -68,7 +68,8 @@ function analyzeHand(lm: Landmark[]): {
       fingertips: fingertips.map((f) => ({ ...f, lit: false })),
     };
   }
-  if (pinchRatio < 0.36 && mainOpen <= 2) {
+  // Natural OK / Pinch gesture: thumb & index tips touch (works whether other 3 fingers are up or relaxed!)
+  if (pinchRatio < 0.42) {
     return { pose: 'pinch', snapDist, openness, fingertips };
   }
   return { pose: 'open', snapDist, openness, fingertips };

@@ -17,7 +17,6 @@ import {
 } from '../types';
 import { clamp, lerp } from '../utils/math';
 import { BookFinale } from './bookFinale';
-import { HandVisual } from './handVisual';
 import { MagicShow, type ShowStage } from './magicShow';
 import {
   COVER_FRAGMENT,
@@ -92,7 +91,6 @@ export class BookScene {
   private readonly bookGroup = new THREE.Group();
   private readonly finale = new BookFinale();
   private readonly magic = new MagicShow();
-  private readonly handVisual: HandVisual;
 
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -132,11 +130,9 @@ export class BookScene {
   private handCandlesOut = false;
   private handTiltX = 0;
   private handTiltY = 0;
-  private handOpenness = 1;
   private handPalmNdcX = 0;
   private handVelX = 0;
   private handVelY = 0;
-  private handLandmarksNdc: Array<{ x: number; y: number; z: number }> = [];
 
   private pointerDown = false;
   private pointerStartX = 0;
@@ -172,8 +168,6 @@ export class BookScene {
     this.scene.add(this.bookGroup);
     this.bookGroup.add(this.finale.group);
     this.scene.add(this.magic.group);
-    this.handVisual = new HandVisual();
-    this.scene.add(this.handVisual.group);
 
     // Back velvet cover plate (sits underneath right pages)
     this.backCoverMat = new THREE.MeshBasicMaterial({ color: 0x3d101b });
@@ -457,7 +451,6 @@ export class BookScene {
     this.strokeStrength = config.strokeStrength;
 
     const p = PALETTES[config.palette];
-    this.handVisual.setAccent(p.primary);
     this.magic.setAccent(p.primary);
     document.documentElement.style.setProperty('--bg', p.bg);
     document.documentElement.style.setProperty('--accent', p.primary);
@@ -667,7 +660,6 @@ export class BookScene {
       this.handPalmNdcX = 0;
       this.handVelX = 0;
       this.handVelY = 0;
-      this.handLandmarksNdc = [];
       return;
     }
 
@@ -675,11 +667,9 @@ export class BookScene {
     this.handCandlesOut = ctrl.candlesOut;
     this.handTiltX = ctrl.palmNdcX * 0.16;
     this.handTiltY = ctrl.palmNdcY * 0.1;
-    this.handOpenness = ctrl.openness;
     this.handPalmNdcX = ctrl.palmNdcX;
     this.handVelX = ctrl.velX;
     this.handVelY = ctrl.velY;
-    this.handLandmarksNdc = ctrl.landmarksNdc;
 
     // Map all 5 fingertips directly into 3D candle flame coordinates
     for (let i = 0; i < 5; i++) {
@@ -692,15 +682,15 @@ export class BookScene {
     const stage = this.magic.getStage();
 
     // Direct 4-state hand magic (Tree / Explode + Photos / Photo Zoom / Giant 3D Heart)
+    // Strictly separated: ONLY 2-hand Heart triggers HEART; Pinch cleanly holds/zooms 1 photo; Open + Tilt switches photos!
     if (stage !== 'book') {
-      // Wrist tilt left/right or swipe cleanly switches to next/prev photo in EXPLODE or PHOTO!
-      if (ctrl.flipDir !== 0 && (stage === 'explode' || stage === 'photo')) {
+      if (ctrl.flipDir !== 0 && stage === 'explode') {
         this.magic.stepPhoto(ctrl.flipDir);
         this.callbacks.onFlipSound?.();
         this.callbacks.onSpreadChange?.(0, this.getMaxSpread(), this.getStageLabel(stage));
       }
 
-      if (ctrl.pose === 'heart' || ctrl.triggerSnapHearts) {
+      if (ctrl.pose === 'heart') {
         if (stage !== 'heart') this.setShowStage('heart');
       } else if (ctrl.pose === 'fist') {
         if (stage !== 'tree') this.setShowStage('tree');
@@ -822,6 +812,8 @@ export class BookScene {
     }
 
     this.bookGroup.visible = this.magic.getStage() === 'book';
+    // Keep 3D background 100% pure & uncluttered: only show candle dots in Book mode!
+    this.flamePoints.visible = this.magic.getStage() === 'book';
     this.finale.update(dt, openAmt, this.isFinale() && this.magic.getStage() === 'book');
     this.magic.update(
       dt,
@@ -832,12 +824,6 @@ export class BookScene {
       this.handVelX,
       this.handVelY,
       hasActiveHand,
-    );
-    this.handVisual.update(
-      dt,
-      this.camera,
-      this.handLandmarksNdc,
-      this.handOpenness,
     );
     if (this.snowMat) this.snowMat.uniforms.uTime.value = this.elapsed;
 

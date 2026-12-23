@@ -19,6 +19,7 @@ export interface CreatePanelCallbacks {
   onToggleCamera: () => void;
   onExportHtml: () => void;
   onResetDemo: () => void;
+  onOpenGuide: () => void;
   onError: (msg: string) => void;
 }
 
@@ -64,8 +65,11 @@ export function mountCreatePanel(
   container.innerHTML = `
     <div class="panel-scroll">
       <div class="panel-header">
-        <div class="panel-title">Noel Book</div>
-        <span class="panel-badge" id="photo-count-badge">${config.images.length}/${MAX_PHOTOS} ảnh</span>
+        <div class="panel-title">Noel Orb</div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="panel-badge" id="photo-count-badge">${config.images.length}/${MAX_PHOTOS} ảnh</span>
+          <button type="button" class="mini-add-btn" id="btn-panel-guide" title="Hướng dẫn sử dụng">?</button>
+        </div>
       </div>
 
       <div class="section">
@@ -170,6 +174,8 @@ export function mountCreatePanel(
         try {
           config.images[idx] = await readAndCompressImageFile(file, config.cropMode);
           renderPhotoStrip();
+
+  container.querySelector('#btn-panel-guide')?.addEventListener('click', callbacks.onOpenGuide);
           emit(idx);
         } catch (err) {
           callbacks.onError(err instanceof Error ? err.message : 'Không tải được ảnh.');
@@ -184,12 +190,16 @@ export function mountCreatePanel(
         if (config.images.length <= 1) return;
         config.images.splice(idx, 1);
         renderPhotoStrip();
+
+  container.querySelector('#btn-panel-guide')?.addEventListener('click', callbacks.onOpenGuide);
         emit(Math.max(0, idx - 1));
       });
     });
   };
 
   renderPhotoStrip();
+
+  container.querySelector('#btn-panel-guide')?.addEventListener('click', callbacks.onOpenGuide);
 
   container.querySelector('#input-add-photos')?.addEventListener('change', async (e) => {
     const input = e.target as HTMLInputElement;
@@ -214,6 +224,8 @@ export function mountCreatePanel(
       }
     }
     renderPhotoStrip();
+
+  container.querySelector('#btn-panel-guide')?.addEventListener('click', callbacks.onOpenGuide);
     emit(lastAdded);
     input.value = '';
   });
@@ -287,6 +299,8 @@ export function mountCreatePanel(
     syncConfig: (next) => {
       config = { ...next, images: [...next.images] };
       renderPhotoStrip();
+
+  container.querySelector('#btn-panel-guide')?.addEventListener('click', callbacks.onOpenGuide);
       container.querySelectorAll<HTMLButtonElement>('[data-style]').forEach((b) => {
         b.classList.toggle('active', b.dataset.style === config.style);
       });

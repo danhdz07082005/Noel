@@ -1,12 +1,11 @@
 import type { BookHandControl, BookPose, HandFrame } from '../types';
 import { OneEuroFilter } from '../utils/math';
 
-const SWIPE_THRESHOLD = 0.14;
-const SWIPE_COOLDOWN_MS = 650;
-const TILT_THRESHOLD = 0.34;
-const POSE_HOLD_MS = 100;
+const SWIPE_THRESHOLD = 0.16;
+const SWIPE_COOLDOWN_MS = 850;
+const TILT_THRESHOLD = 0.36;
+const POSE_HOLD_MS = 180;
 const FIST_GATHER_MS = 380;
-const SNAP_COOLDOWN_MS = 650;
 
 export class GestureFsm {
   private candidatePose: BookPose = 'none';
@@ -16,9 +15,6 @@ export class GestureFsm {
   private fistStartedMs = 0;
   private fistArmedExplode = false;
   private fistGatheredSent = false;
-
-  private snapClosedAtMs = 0;
-  private lastSnapMs = 0;
 
   private anchorX: number | null = null;
   private lastSwipeMs = 0;
@@ -39,7 +35,6 @@ export class GestureFsm {
     this.fistStartedMs = 0;
     this.fistArmedExplode = false;
     this.fistGatheredSent = false;
-    this.snapClosedAtMs = 0;
     this.anchorX = null;
     this.prevNdcX = null;
     this.prevNdcY = null;
@@ -140,22 +135,8 @@ export class GestureFsm {
       this.fistGatheredSent = false;
     }
 
-    // 2. Finger Snap -> Flying Hearts
-    let triggerSnapHearts = false;
-    if (frame.snapDist < 0.34 && this.stablePose !== 'fist') {
-      this.snapClosedAtMs = nowMs;
-    } else if (
-      this.snapClosedAtMs > 0 &&
-      nowMs - this.snapClosedAtMs < 340 &&
-      frame.snapDist > 0.56 &&
-      nowMs - this.lastSnapMs > SNAP_COOLDOWN_MS
-    ) {
-      triggerSnapHearts = true;
-      this.lastSnapMs = nowMs;
-      this.snapClosedAtMs = 0;
-    }
-
-    // 3. Wrist tilt left/right OR horizontal swipe -> flip book / switch photo cleanly!
+    // 2. Photo switching ONLY while palm is OPEN (so pinching to hold/zoom a photo stays 100% locked & steady!)
+    const triggerSnapHearts = false;
     let flipDir: -1 | 0 | 1 = 0;
     const wrist = frame.landmarks[0];
     const midMcp = frame.landmarks[9];
@@ -163,7 +144,7 @@ export class GestureFsm {
     // Mirrored X: tilting hand to user's right gives positive tilt, left gives negative tilt
     const handTilt = wrist && midMcp ? (wrist.x - midMcp.x) / palmScale : 0;
 
-    if ((this.stablePose === 'open' || this.stablePose === 'pinch') && !triggerExplode) {
+    if (this.stablePose === 'open' && !triggerExplode) {
       if (nowMs - this.lastSwipeMs >= SWIPE_COOLDOWN_MS) {
         if (Math.abs(handTilt) >= TILT_THRESHOLD) {
           flipDir = handTilt > 0 ? 1 : -1;
@@ -188,10 +169,10 @@ export class GestureFsm {
 
     const litCount = candles.filter((c) => c.lit).length;
     let label = '';
-    if (this.stablePose === 'heart' || triggerSnapHearts) label = '🫶 Trái Tim 3D Khổng Lồ!';
-    else if (this.stablePose === 'fist') label = '✊ Cây Thông Giáng Sinh 3D';
-    else if (this.stablePose === 'pinch') label = '🤏 Phóng to ảnh kỷ niệm';
-    else if (litCount > 0) label = '🖐️ Bung Biển Sao · Nghiêng tay đổi ảnh';
+    if (this.stablePose === 'heart') label = '❤️ Trái Tim Pha Lê 3D';
+    else if (this.stablePose === 'fist') label = '✊ Cây Thông Noel 3D';
+    else if (this.stablePose === 'pinch') label = '🤏 Đang ghim & phóng to ảnh';
+    else if (litCount > 0) label = '🖐️ Bung Biển Sao · Vẫy/nghiêng tay đổi ảnh';
 
     return {
       active: true,

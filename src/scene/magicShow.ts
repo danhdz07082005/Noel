@@ -301,6 +301,7 @@ export class MagicShow {
   private readonly smokeMat: THREE.ShaderMaterial;
   private readonly shockRing: THREE.Mesh;
   private readonly shockMat: THREE.MeshBasicMaterial;
+  private readonly floorGlow: THREE.Mesh;
   private readonly ornaments = new LuxuryOrnaments();
 
   // 1–5 Orbiting Personal Photo Frames (bloom out in EXPLODE, zoom front-and-center in PHOTO!)
@@ -375,7 +376,30 @@ export class MagicShow {
     this.shockRing.visible = false;
     this.group.add(this.shockRing);
 
-    // 3. Luxury 3D PBR Metallic Ornaments + Extruded Beveled 3D Gold Star
+    // 3. Soft warm radial studio stage glow beneath the snowy tree base
+    const glowCanvas = document.createElement('canvas');
+    glowCanvas.width = 256;
+    glowCanvas.height = 256;
+    const gCtx = glowCanvas.getContext('2d')!;
+    const grad = gCtx.createRadialGradient(128, 128, 8, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(255, 224, 150, 0.26)');
+    grad.addColorStop(0.45, 'rgba(40, 110, 72, 0.14)');
+    grad.addColorStop(1, 'rgba(6, 7, 16, 0)');
+    gCtx.fillStyle = grad;
+    gCtx.fillRect(0, 0, 256, 256);
+    const glowTex = new THREE.CanvasTexture(glowCanvas);
+    const glowMat = new THREE.MeshBasicMaterial({
+      map: glowTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.floorGlow = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6), glowMat);
+    this.floorGlow.rotation.x = -Math.PI / 2;
+    this.floorGlow.position.set(0, BASE_Y - 0.05, 0);
+    this.group.add(this.floorGlow);
+
+    // 4. Luxury 3D PBR Metallic Ornaments + Extruded Beveled 3D Gold Star
     this.group.add(this.ornaments.group);
   }
 
@@ -430,9 +454,12 @@ export class MagicShow {
     textures.forEach((tex) => {
       const holder = new THREE.Group();
 
-      // Golden border frame (front) + deep burgundy-velvet backing (back, never ugly pale beige!)
-      const borderMat = new THREE.MeshBasicMaterial({
-        color: borderColor.clone().multiplyScalar(0.95),
+      // Metallic champagne-gold border frame (catches subtle studio sheen!) + dark burgundy backing
+      const borderMat = new THREE.MeshStandardMaterial({
+        color: borderColor,
+        metalness: 0.84,
+        roughness: 0.24,
+        envMapIntensity: 1.25,
         side: THREE.FrontSide,
       });
       const borderMesh = new THREE.Mesh(frameGeo.clone(), borderMat);
@@ -816,6 +843,11 @@ export class MagicShow {
     } else {
       this.shockRing.visible = false;
     }
+
+    // Soft stage floor glow visible on TREE stage
+    const treeGlowAmt = this.showAlpha * (1 - this.morphOpen) * (1 - this.heartAmt);
+    this.floorGlow.visible = treeGlowAmt > 0.05;
+    (this.floorGlow.material as THREE.MeshBasicMaterial).opacity = treeGlowAmt;
 
     // Update Luxury 3D PBR Metallic Ornaments + Extruded Beveled 3D Gold Star!
     this.ornaments.update(
