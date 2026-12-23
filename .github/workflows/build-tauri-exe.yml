@@ -34,11 +34,16 @@ jobs:
           Copy-Item node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_* public/models/wasm/ -Force
           Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" -OutFile "public/models/hand_landmarker.task"
 
-      - name: Build Tauri Windows bundle
+      - name: Build Tauri Windows bundle & publish Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Noel Orb ${{ github.ref_name }}'
+          releaseBody: 'Hộp quà Giáng sinh 3D Noel Orb cho Windows (đã kèm sẵn nhạc Last Christmas & nhận diện cử chỉ tay offline). Tải file .exe bên dưới và mở trực tiếp (nếu Windows hiện cảnh báo SmartScreen, bấm More info → Run anyway).'
+          releaseDraft: false
+          prerelease: false
           args: --bundles nsis
           uploadPlainBinary: true
 
