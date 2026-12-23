@@ -131,6 +131,7 @@ export class BookScene {
   private handTiltX = 0;
   private handTiltY = 0;
   private handPalmNdcX = 0;
+  private handPalmOpenness = 0.5;
   private handVelX = 0;
   private handVelY = 0;
 
@@ -293,8 +294,8 @@ export class BookScene {
     rimBlue.position.set(-6, 4, -5);
     this.scene.add(rimBlue);
 
-    const fill = new THREE.DirectionalLight(0xfff0d4, 0.45);
-    fill.position.set(0, 1, 8);
+    const fill = new THREE.DirectionalLight(0xffdfa8, 0.62);
+    fill.position.set(-4, 6, 7);
     this.scene.add(fill);
   }
 
@@ -660,6 +661,7 @@ export class BookScene {
       this.handTiltX = 0;
       this.handTiltY = 0;
       this.handPalmNdcX = 0;
+      this.handPalmOpenness = 0.5;
       this.handVelX = 0;
       this.handVelY = 0;
       return;
@@ -670,6 +672,7 @@ export class BookScene {
     this.handTiltX = ctrl.palmNdcX * 0.16;
     this.handTiltY = ctrl.palmNdcY * 0.1;
     this.handPalmNdcX = ctrl.palmNdcX;
+    this.handPalmOpenness = ctrl.openness;
     this.handVelX = ctrl.velX;
     this.handVelY = ctrl.velY;
 
@@ -822,6 +825,7 @@ export class BookScene {
       this.handVelX,
       this.handVelY,
       hasActiveHand,
+      this.handPalmOpenness,
     );
     if (this.snowMat) this.snowMat.uniforms.uTime.value = this.elapsed;
 

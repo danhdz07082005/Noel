@@ -19,7 +19,7 @@ export function mountPerformHud(
     <div class="perform-message" id="perform-message"></div>
     <button type="button" class="pip-reopen hidden" id="pip-reopen" title="Hiện ô camera cử chỉ tay (phím C)">📷</button>
     <div class="pip-box hidden" id="pip-box">
-      <canvas id="pip-canvas" width="184" height="116"></canvas>
+      <canvas id="pip-canvas" width="156" height="98"></canvas>
       <button type="button" class="pip-close" id="pip-close" title="Ẩn camera (phím C)">×</button>
     </div>
     <button type="button" class="hud-help-btn hidden" id="hud-help-btn" title="Hướng dẫn sử dụng (phím H)">?</button>

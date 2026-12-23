@@ -2,8 +2,10 @@ node_modules
 dist
 dist-gift
 public/gift-template.html
+public/models
 _ref
 *.local
+*.docx
 .DS_Store
 Thumbs.db
 src-tauri/target

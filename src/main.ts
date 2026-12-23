@@ -18,6 +18,9 @@ let config: GiftConfig = injectedGift
   : createDefaultGiftConfig();
 let mode: AppMode = 'open';
 let latestHandFrame: HandFrame | null = null;
+let fpsSampleStart = 0;
+let fpsFrames = 0;
+let fpsChecked = false;
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
 const openLayer = document.getElementById('open-layer') as HTMLElement;
@@ -198,6 +201,9 @@ function enterPerform(): void {
     void document.documentElement.requestFullscreen().catch(() => undefined);
   }
   fsm.reset();
+  fpsSampleStart = performance.now() + 600;
+  fpsFrames = 0;
+  fpsChecked = config.quality === 'low';
   setMode('perform');
   // Start Perform straight on the lush 7-tier 3D Christmas Tree + 7 Luxury Gift Boxes + Silent Night music box!
   scene.setShowStage('tree', true);
@@ -299,6 +305,22 @@ function tick(now: number): void {
     }
   } catch {
     // Keep 3D render loop resilient
+  }
+
+  // 3-second real FPS auto-downgrade guard for weak office laptops
+  if (mode === 'perform' && !fpsChecked && now >= fpsSampleStart) {
+    fpsFrames++;
+    const elapsedSec = (now - fpsSampleStart) / 1000;
+    if (elapsedSec >= 3.0) {
+      fpsChecked = true;
+      const avgFps = fpsFrames / elapsedSec;
+      if (avgFps < 24 && config.quality !== 'low') {
+        config = { ...config, quality: 'low' };
+        createPanel.syncConfig(config);
+        void scene.applyConfig(config);
+        showToast('⚡ Đã tự chuyển mức Nhẹ để máy chạy mượt ổn định', 2800);
+      }
+    }
   }
 
   scene.render(dt, handActive);

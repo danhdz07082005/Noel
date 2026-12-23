@@ -76,13 +76,13 @@ const LUXURY_GIFT_SPECS: ReadonlyArray<{
   box: string;
   ribbon: string;
 }> = [
-  { deg: 16, dist: 1.24, sx: 0.38, sy: 0.30, sz: 0.36, yaw: 0.35, box: '#7c1622', ribbon: '#f0c446' },
-  { deg: 68, dist: 1.14, sx: 0.34, sy: 0.38, sz: 0.32, yaw: -0.25, box: '#0f3d26', ribbon: '#f5dca0' },
-  { deg: 122, dist: 1.28, sx: 0.40, sy: 0.28, sz: 0.36, yaw: 0.58, box: '#e9dfd0', ribbon: '#a3162b' },
-  { deg: 174, dist: 1.18, sx: 0.34, sy: 0.32, sz: 0.34, yaw: -0.4, box: '#8a5a19', ribbon: '#f4e8d0' },
-  { deg: 226, dist: 1.24, sx: 0.38, sy: 0.27, sz: 0.35, yaw: 0.22, box: '#7c1622', ribbon: '#f5dca0' },
-  { deg: 280, dist: 1.18, sx: 0.36, sy: 0.35, sz: 0.34, yaw: -0.52, box: '#0f3d26', ribbon: '#f0c446' },
-  { deg: 332, dist: 1.12, sx: 0.32, sy: 0.26, sz: 0.32, yaw: 0.3, box: '#e9dfd0', ribbon: '#a3162b' },
+  { deg: 16, dist: 1.24, sx: 0.38, sy: 0.30, sz: 0.36, yaw: 0.35, box: '#7c1622', ribbon: '#d8ae42' },
+  { deg: 68, dist: 1.14, sx: 0.34, sy: 0.38, sz: 0.32, yaw: -0.25, box: '#0f3d26', ribbon: '#d8be7e' },
+  { deg: 122, dist: 1.28, sx: 0.40, sy: 0.28, sz: 0.36, yaw: 0.58, box: '#b8aa96', ribbon: '#9e162a' },
+  { deg: 174, dist: 1.18, sx: 0.34, sy: 0.32, sz: 0.34, yaw: -0.4, box: '#8a5a19', ribbon: '#d8ccb8' },
+  { deg: 226, dist: 1.24, sx: 0.38, sy: 0.27, sz: 0.35, yaw: 0.22, box: '#7c1622', ribbon: '#d8be7e' },
+  { deg: 280, dist: 1.18, sx: 0.36, sy: 0.35, sz: 0.34, yaw: -0.52, box: '#0f3d26', ribbon: '#d8ae42' },
+  { deg: 332, dist: 1.12, sx: 0.32, sy: 0.26, sz: 0.32, yaw: 0.3, box: '#b8aa96', ribbon: '#9e162a' },
 ];
 
 interface OrnamentDatum {
@@ -140,12 +140,12 @@ export class LuxuryOrnaments {
     starGeo.translate(0, 0, -0.0375);
 
     this.starMat = new THREE.MeshStandardMaterial({
-      color: 0xffcf56,
-      emissive: 0xd89218,
-      emissiveIntensity: 0.34,
-      metalness: 0.92,
-      roughness: 0.18,
-      envMapIntensity: 1.35,
+      color: 0xf0c248,
+      emissive: 0xc27e10,
+      emissiveIntensity: 0.22,
+      metalness: 0.88,
+      roughness: 0.24,
+      envMapIntensity: 0.95,
     });
     this.starMesh = new THREE.Mesh(starGeo, this.starMat);
     this.starMesh.position.set(0, BASE_Y + 0.16 + TREE_H + 0.14, 0);
@@ -166,15 +166,15 @@ export class LuxuryOrnaments {
 
       const boxMat = new THREE.MeshStandardMaterial({
         color: g.box,
-        roughness: 0.44,
-        metalness: 0.12,
-        envMapIntensity: 0.85,
+        roughness: 0.58,
+        metalness: 0.06,
+        envMapIntensity: 0.42,
       });
       const ribMat = new THREE.MeshStandardMaterial({
         color: g.ribbon,
-        roughness: 0.2,
-        metalness: 0.86,
-        envMapIntensity: 1.35,
+        roughness: 0.32,
+        metalness: 0.68,
+        envMapIntensity: 0.72,
       });
 
       const box = new THREE.Mesh(new RoundedBoxGeometry(g.sx, g.sy, g.sz, 3, 0.02), boxMat);
@@ -342,8 +342,8 @@ export class LuxuryOrnaments {
     for (let bi = 0; bi < this.batches.length; bi++) {
       const batch = this.batches[bi];
       const items = batch.items;
-      // During HEART, keep ONLY gleaming 24K gold & ruby baubles; hide candy canes cleanly!
-      const heartScaleMul = bi < 2 ? 0.72 : 0.0;
+      // During HEART, keep subtle gleaming 24K gold & ruby baubles without breaking silhouette!
+      const heartScaleMul = bi < 2 ? 0.52 : 0.0;
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];

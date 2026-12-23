@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: './',
+    publicDir: isGift ? false : 'public',
     plugins: isGift ? [viteSingleFile()] : [],
     build: {
       outDir: isGift ? 'dist-gift' : 'dist',

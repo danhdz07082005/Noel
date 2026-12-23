@@ -25,12 +25,14 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build gift template
+      - name: Build gift template & stage offline hand model
         shell: pwsh
         run: |
           npm run build:gift
-          New-Item -ItemType Directory -Force -Path public | Out-Null
+          New-Item -ItemType Directory -Force -Path public\models\wasm | Out-Null
           Copy-Item dist-gift/index.html public/gift-template.html -Force
+          Copy-Item node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_* public/models/wasm/ -Force
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" -OutFile "public/models/hand_landmarker.task"
 
       - name: Build Tauri Windows bundle
         uses: tauri-apps/tauri-action@v0

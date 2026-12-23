@@ -45,4 +45,4 @@ npm run build:gift   # Đóng gói mẫu 1 file .html (dist-gift/index.html)
 npm run build        # Build production web (dist/)
 ```
 * **Windows `.exe` (Tauri v2):** Tự động build trên GitHub Actions Windows runner (`.github/workflows/build-tauri-exe.yml`) — không cần cài Rust trên máy cá nhân.
-* **Lưu ý Offline:** Bản 1 file `.html` hiển thị ảnh & hiệu ứng 3D 100% offline; riêng nhận diện webcam MediaPipe cần kết nối mạng lần đầu để tải mô hình WASM từ CDN (luôn có điều khiển chuột/phím dự phòng).
+* **Offline & Tự bảo vệ hiệu năng:** Bản Web (`dist/`) và Windows `.exe` đã đóng gói sẵn mô hình MediaPipe WASM + `hand_landmarker.task` trong `models/` (tự chạy offline 100% cả cử chỉ tay, có CDN dự phòng cho bản 1 file `.html`). Kèm bộ tự hạ chất lượng về mức `Nhẹ` nếu `< 24 FPS` và cảnh báo thiếu sáng trong ô camera góc.

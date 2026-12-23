@@ -26,6 +26,7 @@ export class GestureFsm {
   private lastSwipeMs = 0;
   private prevNdcX: number | null = null;
   private prevNdcY: number | null = null;
+  private prevTsMs: number | null = null;
 
   private readonly palmFilterX = new OneEuroFilter(1.4, 0.16);
   private readonly palmFilterY = new OneEuroFilter(1.4, 0.16);
@@ -46,6 +47,7 @@ export class GestureFsm {
     this.anchorX = null;
     this.prevNdcX = null;
     this.prevNdcY = null;
+    this.prevTsMs = null;
     this.palmFilterX.reset();
     this.palmFilterY.reset();
     this.openFilter.reset();
@@ -60,6 +62,7 @@ export class GestureFsm {
       this.anchorX = null;
       this.prevNdcX = null;
       this.prevNdcY = null;
+      this.prevTsMs = null;
       this.stablePose = 'none';
       this.stableFingers = -1;
       this.fistArmedExplode = false;
@@ -106,14 +109,18 @@ export class GestureFsm {
     const palmNdcY = (0.5 - py) * 2;
     const openness = Math.max(0, Math.min(1, this.openFilter.filter(frame.openness, nowMs)));
 
+    // Frame-rate independent velocity (NDC / second) so Velocity Lock works identically at 12 FPS and 30 FPS!
+    const dtSec = this.prevTsMs !== null ? Math.max((nowMs - this.prevTsMs) / 1000, 0.016) : 0.05;
     const velX = this.prevNdcX !== null ? palmNdcX - this.prevNdcX : 0;
     const velY = this.prevNdcY !== null ? palmNdcY - this.prevNdcY : 0;
+    const velXPerSec = velX / dtSec;
     const speed = Math.hypot(velX, velY);
     this.prevNdcX = palmNdcX;
     this.prevNdcY = palmNdcY;
+    this.prevTsMs = nowMs;
 
-    // Velocity Lock: while waving fast horizontally to switch photos, lock mode switching for 400ms!
-    if (Math.abs(velX) > 0.045) {
+    // Velocity Lock: while waving fast horizontally (> 0.90 NDC/s) to switch photos, lock mode switching for 400ms!
+    if (Math.abs(velXPerSec) > 0.9) {
       this.velocityLockUntilMs = nowMs + VELOCITY_LOCK_MS;
     }
     if (nowMs >= this.velocityLockUntilMs && nowMs - this.candidateFingersSince >= POSE_HOLD_MS) {

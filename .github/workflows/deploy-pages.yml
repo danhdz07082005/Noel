@@ -31,7 +31,10 @@ jobs:
       - name: Build single-file gift template
         run: |
           npm run build:gift
+          mkdir -p public/models/wasm
           cp dist-gift/index.html public/gift-template.html
+          cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_* public/models/wasm/
+          curl -fsSL https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task -o public/models/hand_landmarker.task
 
       - name: Build web app
         run: npm run build

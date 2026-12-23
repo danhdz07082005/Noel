@@ -61,6 +61,7 @@ export function mountGuideModal(root: HTMLElement): GuideModalHandle {
         <span><kbd>P</kbd> Ghim &amp; phóng to ảnh</span>
         <span><kbd>F</kbd> Trái Tim 3D</span>
         <span><kbd>B</kbd> Chế độ Sách 3D</span>
+        <span><kbd>M</kbd> Bật/tắt hộp nhạc</span>
         <span><kbd>C</kbd> Ẩn/hiện ô camera góc</span>
         <span><kbd>H</kbd> Mở/đóng hướng dẫn</span>
         <span><kbd>Esc</kbd> Về màn tùy chỉnh ảnh</span>

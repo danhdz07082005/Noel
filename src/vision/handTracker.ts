@@ -85,6 +85,9 @@ export class HandTracker {
   private stream: MediaStream | null = null;
   private lastDetectMs = 0;
   private lastVideoTs = 0;
+  private lastLumaCheckMs = 0;
+  private isLowLight = false;
+  private readonly lumaCanvas: HTMLCanvasElement;
   private status: CameraStatus = 'off';
   private startPromise: Promise<boolean> | null = null;
   private onStatusChange?: (status: CameraStatus, detail?: string) => void;
@@ -94,6 +97,9 @@ export class HandTracker {
     onStatusChange?: (status: CameraStatus, detail?: string) => void,
   ) {
     this.onStatusChange = onStatusChange;
+    this.lumaCanvas = document.createElement('canvas');
+    this.lumaCanvas.width = 16;
+    this.lumaCanvas.height = 12;
   }
 
   getStatus(): CameraStatus {
@@ -139,24 +145,34 @@ export class HandTracker {
     }
 
     this.setStatus('loading', 'Đang tải mô hình 21 khớp tay...');
-    try {
-      const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
-      this.landmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: MODEL_CDN },
-        runningMode: 'VIDEO',
-        numHands: 2,
-        minHandDetectionConfidence: 0.6,
-        minHandPresenceConfidence: 0.6,
-        minTrackingConfidence: 0.55,
-      });
-      this.lastVideoTs = 0;
-      this.setStatus('active', 'Camera sẵn sàng · 5 đầu ngón tay = 5 ngọn nến');
-      return true;
-    } catch {
-      this.stop();
-      this.setStatus('error', 'Không tải được mô hình tay (cần mạng) — dùng chuột/phím.');
-      return false;
+    const base = import.meta.env.BASE_URL || './';
+    const sources = [
+      { wasm: `${base}models/wasm`, model: `${base}models/hand_landmarker.task` },
+      { wasm: WASM_CDN, model: MODEL_CDN },
+    ];
+
+    for (const src of sources) {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(src.wasm);
+        this.landmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: src.model },
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.6,
+          minHandPresenceConfidence: 0.6,
+          minTrackingConfidence: 0.55,
+        });
+        this.lastVideoTs = 0;
+        this.setStatus('active', 'Camera sẵn sàng · Giơ 1–5 ngón tay để điều khiển');
+        return true;
+      } catch {
+        // Try next source (CDN fallback when single-file HTML is opened via file://)
+      }
     }
+
+    this.stop();
+    this.setStatus('error', 'Không tải được mô hình tay (cần mạng cho bản 1-file) — dùng chuột/phím.');
+    return false;
   }
 
   detect(nowMs: number, maxFps: number): HandFrame | null {
@@ -220,10 +236,34 @@ export class HandTracker {
     if (this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
       ctx.save();
       ctx.scale(-1, 1);
-      ctx.filter = 'brightness(1.36) contrast(1.14)';
+      ctx.filter = 'brightness(1.38) contrast(1.15)';
       ctx.globalAlpha = 0.96;
       ctx.drawImage(this.videoEl, -width, 0, width, height);
       ctx.restore();
+
+      // Periodic 16x12 ambient brightness check for dark-room warning
+      const now = performance.now();
+      if (now - this.lastLumaCheckMs > 1800) {
+        this.lastLumaCheckMs = now;
+        const lCtx = this.lumaCanvas.getContext('2d', { willReadFrequently: true });
+        if (lCtx) {
+          lCtx.drawImage(this.videoEl, 0, 0, 16, 12);
+          const d = lCtx.getImageData(0, 0, 16, 12).data;
+          let sum = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+          }
+          this.isLowLight = sum / (d.length / 4) < 28;
+        }
+      }
+    }
+
+    if (this.isLowLight) {
+      ctx.fillStyle = 'rgba(7, 12, 25, 0.82)';
+      ctx.fillRect(4, 4, width - 30, 16);
+      ctx.fillStyle = '#ffd584';
+      ctx.font = '600 9.5px Segoe UI, sans-serif';
+      ctx.fillText('💡 Phòng tối · Bật thêm đèn', 8, 15);
     }
 
     if (frame && frame.landmarks.length > 0) {
